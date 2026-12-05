@@ -18,7 +18,7 @@
                       outward. Built-in patterns are drawn once per change;
                       the Over's clip every frame (centre-cropped to a square,
                       premultiplied by alpha, masked by the round gate).
-        3. **air**    RGBA32F at Quality's raster: the light the beams scatter
+        3. **air**    RGBA16F at Quality's raster: the light the beams scatter
                       toward the eye, in units of the 20 cd/m^2 reference. Per
                       fixture: the eye ray against the cone that bounds the
                       beam (the gobo cone grown by the widest defocus disc),

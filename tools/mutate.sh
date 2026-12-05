@@ -48,6 +48,8 @@ MUTANTS=(
 	"source/Motion.cpp|( boundary - p0 ) / ( p1 - p0 )|( boundary + p0 ) / ( p1 - p0 )|--chase|C++: the beat's place in its frame from the sum of phases, - -> +"
 	"source/Motion.cpp|across = even ? W : -W;|across = even ? W : +W;|--late|C++: Sweep never swinging back, - -> +"
 	"source/Audio.cpp|			flux = 0.0f;|			flux = 1.0f;|--audio|C++: the first frame primed with a flux of 1, not 0, 0 -> 1"
+	"source/Haze.cpp|if( moved >= 0.0 && moved < kRepeatSeconds )|if( moved >= 0.0 && moved > kRepeatSeconds )|--repeat|C++: the repeat guard catching every frame but the repeats, < -> >"
+	"source/Audio.cpp|if( primed && !( dt > 0.0f ) )|if( primed && !( dt < 0.0f ) )|--audio|C++: the analyser frozen on every frame with time in it, > -> <"
 	"source/Haze.cpp|positiveMod( -kDrift * stirTime / kCells[ o ], kLatticePeriod )|positiveMod( +kDrift * stirTime / kCells[ o ], kLatticePeriod )|--clock|C++: the haze drifting up instead of settling, - -> +"
 	"source/Haze.cpp|frame.intensity    = fixture::kLumens / ( 2.0 * kPi * ( 1.0 - std::cos( alpha ) ) );|frame.intensity    = fixture::kLumens / ( 2.0 * kPi * ( 2.0 - std::cos( alpha ) ) );|--lens|C++: the beam's solid angle 2 pi ( 2 - cos ), 1 -> 2"
 )

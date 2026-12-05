@@ -55,6 +55,18 @@ void Analyser::Reset()
 
 void Analyser::Update( const float* bins, int count, float dt, const Settings& settings )
 {
+	//No time passed, nothing changes. Resolume draws each instant two or more
+	//times (preview, output, thumbnails) at the same host time, and every
+	//one-pole below snaps to its target at dt 0 (coefficient() returns 1): the
+	//adaptive floor fell to this frame's zero flux on every repeat, so the
+	//next real frame's flux cleared a bar of almost nothing and Onset fired at
+	//its refractory limit. Only the very first frame may snap (it primes).
+	if( primed && !( dt > 0.0f ) )
+	{
+		fired = false;
+		return;
+	}
+
 	const int n = std::clamp( count, 0, kBins );
 
 	const float attack   = coefficient( dt, std::max( 0.0f, settings.attackSeconds ) );

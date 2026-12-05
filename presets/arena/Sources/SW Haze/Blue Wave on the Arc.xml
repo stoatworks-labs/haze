@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Blue Wave on the Arc" uniqueId="HZ01" className="SW Haze">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <VideoSource storage="0" name="VideoSource" type="GeneratorVideoSource">
+    <RenderPass name="SW Haze" type="FFGLGenerator" uniqueTypeId="HZ01" uniqueId="1691216610247" baseType="Generator">
+      <Params name="Params">
+        <ParamRange name="Fixtures" T="DOUBLE" default="0.4545454680919647" value="0.6364">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Layout" T="FLOAT" default="0" value="1" storeChoices="0"/>
+        <ParamRange name="Zoom" T="DOUBLE" default="0.3356890380382538" value="0.1943">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Gobo" T="FLOAT" default="1" value="0" storeChoices="0"/>
+        <ParamChoice name="Colour" T="FLOAT" default="0" value="5" storeChoices="0"/>
+        <ParamRange name="Focus" T="DOUBLE" default="0.5554097294807434" value="0.5554">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Haze" T="DOUBLE" default="0.5880456566810608" value="0.6505">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Anisotropy" T="DOUBLE" default="0.7368420958518982" value="0.7368">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Stir" T="DOUBLE" default="0.5" value="0.6">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Pattern" T="FLOAT" default="0" value="4" storeChoices="0"/>
+        <ParamChoice name="Step On" T="FLOAT" default="2" value="2" storeChoices="0"/>
+        <ParamRange name="Spread" T="DOUBLE" default="0.29411765933036804" value="0.3529">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Motor Speed" T="DOUBLE" default="0.8807875514030457" value="0.677">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Exposure" T="DOUBLE" default="0.5" value="0.5625">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="HZ01"/>
+    </RenderPass>
+  </VideoSource>
+</Preset>

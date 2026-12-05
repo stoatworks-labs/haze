@@ -154,7 +154,7 @@ step "Checks (this Mac's GPU, 1280x720 and 320x180)"
 # audio and clock, which run at 320x180 only: they measure the room or the
 # clock, not the picture (AGENTS.md says so check by check). servo, late,
 # chase, names and cues need no GL context.
-CHECKS="phase extinction lens servo late chase aim focus gobo density alpha beat audio clock resize state names cues"
+CHECKS="phase extinction lens servo late chase aim focus gobo density alpha beat audio clock resize state names cues repeat diag governor"
 for check in $CHECKS; do
 	if out=$( "$HZTEST" --$check 2>&1 ); then
 		printf '   ok   hztest --%s: %s checks\n' "$check" "$( printf '%s\n' "$out" | grep -c '^  ok' )"
@@ -173,7 +173,9 @@ step "Software renderer (CI's, at 320x180)"
 # Beer-Lambert. Every GL check passed there on 2026-11-16 (the twelve in one
 # run, --lens in this subset; AGENTS.md); the rest take minutes each (--resize renders 70 frames at 640x360 through a
 # ray march) and are raster-free or run on the GPU above.
-SOFTWARE="state alpha aim lens gobo extinction clock"
+# --governor there is the shipped path: GL_RENDERER read as a software
+# renderer, the scene and the air held to their budgets at 1080p and 4K.
+SOFTWARE="state alpha aim lens gobo extinction clock governor"
 for check in $SOFTWARE; do
 	if out=$( HZTEST_RENDERER=software "$HZTEST" --$check --size 320x180 2>&1 ); then
 		printf '   ok   hztest --%s (software): %s checks\n' "$check" "$( printf '%s\n' "$out" | grep -c '^  ok' )"
@@ -182,6 +184,24 @@ for check in $SOFTWARE; do
 		fail "hztest --$check on the software renderer -- run: HZTEST_RENDERER=software $HZTEST --$check --size 320x180"
 	fi
 done
+
+#---------------------------------------------------------------------------
+step "Repeat draws"
+#---------------------------------------------------------------------------
+# Resolume draws each instant two or more times (preview, output, thumbnails)
+# at the same host time. Every frame drawn three times must be the picture
+# drawn once, byte for byte, with the music stepping the chase on its onsets:
+# before 0.1.1 the onset detector's floor collapsed on every repeat draw and
+# Onset fired at its refractory limit.
+once=$( mktemp ); thrice=$( mktemp )
+for flavour in "" "--over"; do
+	label=${flavour:-source}
+	"$HZTEST" $flavour --film 150 --size 160x90 --rough --set "Step On=Onset" --set "Pattern=Random" > "$once" 2>/dev/null || fail "$label: --film"
+	"$HZTEST" $flavour --film 150 --size 160x90 --rough --set "Step On=Onset" --set "Pattern=Random" --repeat 3 > "$thrice" 2>/dev/null || fail "$label: --film --repeat 3"
+	cmp -s "$once" "$thrice" || fail "$label: 150 frames drawn three times each differ from drawn once"
+	echo "ok   $label: 150 frames of rough kicks on Onset, drawn three times each, byte for byte the frames drawn once"
+done
+rm -f "$once" "$thrice"
 
 #---------------------------------------------------------------------------
 step "Offline (what CI runs)"
@@ -258,6 +278,22 @@ step "Dead controls"
 #---------------------------------------------------------------------------
 # The only thing that catches a uniform whose name does not match the C++.
 python3 tools/sweep.py --build "$BUILD" || fail "a dead control"
+
+#---------------------------------------------------------------------------
+# Arena presets: the XML compiled into the plugin (presets/arena/**.xml) must be
+# what presets/arena.json says, built by the fleet kit in
+# stoatworks-backend/resolume-presets. The kit lives outside this repo, so a
+# machine without the backend checkout skips the check.
+#---------------------------------------------------------------------------
+step "Arena presets"
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ ! -f "$KIT" ]]; then
+	printf '   skipped: no kit at %s -- presets/arena/**.xml is UNCHECKED\n' "$KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then
+	printf '   ok   presets/arena/**.xml agrees with presets/arena.json\n'
+else
+	fail "presets/arena/**.xml is stale: run $KIT build ."
+fi
 
 #---------------------------------------------------------------------------
 step "Cost"

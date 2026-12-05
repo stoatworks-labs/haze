@@ -1,0 +1,181 @@
+{
+  "SW Haze": {
+    "kind": "source",
+    "uid": "HZ01",
+    "keep": [
+      "Audio",
+      "Orbit",
+      "Quality"
+    ],
+    "presets": [
+      {
+        "name": "Front of House Fan",
+        "params": {
+          "Fixtures": 0.4545,
+          "Layout": "Line",
+          "Zoom": 0.3357,
+          "Gobo": "Dots",
+          "Colour": "White",
+          "Focus": 0.5554,
+          "Haze": 0.588,
+          "Anisotropy": 0.7368,
+          "Stir": 0.5,
+          "Pattern": "Fan",
+          "Step On": "2 Beats",
+          "Spread": 0.2941,
+          "Motor Speed": 0.8808,
+          "Exposure": 0.5
+        }
+      },
+      {
+        "name": "Blue Wave on the Arc",
+        "params": {
+          "Fixtures": 0.6364,
+          "Layout": "Arc",
+          "Zoom": 0.1943,
+          "Gobo": "Open",
+          "Colour": "Blue",
+          "Focus": 0.5554,
+          "Haze": 0.6505,
+          "Anisotropy": 0.7368,
+          "Stir": 0.6,
+          "Pattern": "Wave",
+          "Step On": "Beat",
+          "Spread": 0.3529,
+          "Motor Speed": 0.677,
+          "Exposure": 0.5625
+        }
+      },
+      {
+        "name": "Amber Floor Cross",
+        "params": {
+          "Fixtures": 0.8182,
+          "Layout": "Floor",
+          "Zoom": 0.265,
+          "Gobo": "Breakup",
+          "Colour": "Amber",
+          "Focus": 0.5119,
+          "Haze": 0.588,
+          "Anisotropy": 0.7368,
+          "Stir": 0.5,
+          "Pattern": "Cross",
+          "Step On": "Bar",
+          "Spread": 0.2941,
+          "Motor Speed": 0.7759,
+          "Exposure": 0.5
+        }
+      },
+      {
+        "name": "Thick Haze Stars",
+        "params": {
+          "Fixtures": 1.0,
+          "Layout": "Line",
+          "Zoom": 0.6184,
+          "Gobo": "Star",
+          "Colour": "Magenta",
+          "Focus": 0.5943,
+          "Haze": 0.801,
+          "Anisotropy": 0.8947,
+          "Stir": 1.0,
+          "Pattern": "Hold",
+          "Step On": "Step Only",
+          "Spread": 0.4118,
+          "Motor Speed": 0.8808,
+          "Exposure": 0.4375
+        }
+      },
+      {
+        "name": "Green Split Sweep",
+        "params": {
+          "Fixtures": 0.6364,
+          "Layout": "Split",
+          "Zoom": 0.1237,
+          "Gobo": "Bars",
+          "Colour": "Green",
+          "Focus": 0.5554,
+          "Haze": 0.5396,
+          "Anisotropy": 0.7368,
+          "Stir": 0.5,
+          "Pattern": "Sweep",
+          "Step On": "Bar",
+          "Spread": 0.4706,
+          "Motor Speed": 0.7306,
+          "Exposure": 0.5
+        }
+      }
+    ]
+  },
+  "SW Haze Over": {
+    "kind": "effect",
+    "uid": "HZ02",
+    "keep": [
+      "Audio",
+      "Orbit",
+      "Quality",
+      "Mix",
+      "Opacity"
+    ],
+    "presets": [
+      {
+        "name": "Rig before the Screen",
+        "params": {
+          "Fixtures": 0.4545,
+          "Layout": "Line",
+          "Zoom": 0.3357,
+          "Gobo": "Dots",
+          "Colour": "White",
+          "Focus": 0.5554,
+          "Haze": 0.588,
+          "Anisotropy": 0.7368,
+          "Stir": 0.5,
+          "Pattern": "Fan",
+          "Step On": "2 Beats",
+          "Spread": 0.2941,
+          "Motor Speed": 0.8808,
+          "Exposure": 0.5,
+          "Clip As": "Screen"
+        }
+      },
+      {
+        "name": "Clip as Gobo",
+        "params": {
+          "Fixtures": 0.4545,
+          "Layout": "Arc",
+          "Zoom": 0.689,
+          "Gobo": "Dots",
+          "Colour": "White",
+          "Focus": 0.5943,
+          "Haze": 0.6505,
+          "Anisotropy": 0.7368,
+          "Stir": 0.5,
+          "Pattern": "Wave",
+          "Step On": "2 Beats",
+          "Spread": 0.2941,
+          "Motor Speed": 0.677,
+          "Exposure": 0.625,
+          "Clip As": "Gobo"
+        }
+      },
+      {
+        "name": "Cyan Haze Wash",
+        "params": {
+          "Fixtures": 0.6364,
+          "Layout": "Line",
+          "Zoom": 0.477,
+          "Gobo": "Breakup",
+          "Colour": "Cyan",
+          "Focus": 0.5554,
+          "Haze": 0.7386,
+          "Anisotropy": 0.7368,
+          "Stir": 0.8,
+          "Pattern": "Hold",
+          "Step On": "Step Only",
+          "Spread": 0.2941,
+          "Motor Speed": 0.8808,
+          "Exposure": 0.5,
+          "Clip As": "Screen"
+        }
+      }
+    ]
+  }
+}

@@ -10,7 +10,7 @@
  *              a 64 x 32 x 64 field over the room
  *   2. gobo    RGBA16F 512 x 512, mipmapped: the wheel's gobo, drawn once per
  *              change, or (the Over in Clip As Gobo) the clip, every frame
- *   3. air     RGBA32F at Quality's raster: the light the beams scatter toward
+ *   3. air     RGBA16F at Quality's raster: the light the beams scatter toward
  *              the eye, ray-marched per beam
  *   4. final   the canvas: the lit floor and back wall, the lenses, the air
  *              upsampled, exposure, the tone curve, sRGB, the Over's composite
@@ -19,13 +19,10 @@
  * filtering (linear; the gobo trilinear through its mips), the same texture
  * units, and every uniform the plugin sets, with the values port.js computed.
  *
- * Two things a browser makes conditional, both said on the page:
- *   - rendering into R16F, RGBA16F and RGBA32F needs EXT_color_buffer_float
- *     (core in desktop GL). Without it this stops and says so.
- *   - sampling the RGBA32F air buffer bilinearly needs OES_texture_float_linear
- *     (core in desktop GL). Without it the air buffer is RGBA16F instead -- the
- *     one place the page departs from the plugin's formats -- and the line under
- *     the picture says which the browser got.
+ * One thing a browser makes conditional, said on the page: rendering into
+ * R16F and RGBA16F needs EXT_color_buffer_float (core in desktop GL). Without
+ * it this stops and says so. (Half floats filter linearly in WebGL2 without
+ * an extension, so the air buffer is the plugin's RGBA16F everywhere.)
  */
 
 import { Program, PassBuffer, GLError, bindTexture } from './vendor/gl.js';
@@ -34,10 +31,8 @@ import { f32, kAtlasW, kAtlasH, kGoboSize, Gobo } from './port.js';
 
 export function createPasses(gl, quad) {
   if (!gl.getExtension('EXT_color_buffer_float')) {
-    throw new GLError('EXT_color_buffer_float is missing. Haze renders its stir into an R16F texture, its gobo into RGBA16F and its air into RGBA32F, as the plugin does in desktop GL, and this browser cannot render into any of them. An 8-bit air buffer would draw a plausible wrong picture, so the page stops here instead.');
+    throw new GLError('EXT_color_buffer_float is missing. Haze renders its stir into an R16F texture and its gobo and air into RGBA16F, as the plugin does in desktop GL, and this browser cannot render into either. An 8-bit air buffer would draw a plausible wrong picture, so the page stops here instead.');
   }
-  const floatLinear = gl.getExtension('OES_texture_float_linear') !== null;
-  const airFormat = floatLinear ? gl.RGBA32F : gl.RGBA16F;
 
   // InitGL: the vertex stage is kVersion + kQuadVertex; each fragment stage is
   // Assemble( pass ), kVersion + kCommon + (kScene +) the pass.
@@ -90,8 +85,7 @@ export function createPasses(gl, quad) {
   }
 
   return {
-    floatLinear,
-    airFormatName: floatLinear ? 'RGBA32F' : 'RGBA16F',
+    airFormatName: 'RGBA16F',
 
     /** A new instance: the gobo is drawn again on its first frame. */
     reset() {
@@ -109,7 +103,7 @@ export function createPasses(gl, quad) {
       gl.disable(gl.BLEND);
       atlas.ensure(kAtlasW, kAtlasH, gl.R16F);
       gobo.ensure(kGoboSize, kGoboSize, gl.RGBA16F);
-      air.ensure(U.air.size[0], U.air.size[1], airFormat);
+      air.ensure(U.air.size[0], U.air.size[1], gl.RGBA16F);
 
       // 1. The stir.
       atlas.clearTo(0, 0, 0, 0);
@@ -187,6 +181,9 @@ export function createPasses(gl, quad) {
         p.set('FloorAlbedo', U.final.FloorAlbedo);
         p.set('ScreenHeight', U.final.ScreenHeight);
         p.set('ScreenBottom', U.final.ScreenBottom);
+        // The plugin's one-pass frame (its software governor's two-pass
+        // Compose 1 and 2 never run on a page).
+        p.setInt('Compose', 0);
         quad.draw();
         bindTexture(gl, 2, null);
         bindTexture(gl, 1, null);

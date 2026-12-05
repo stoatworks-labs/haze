@@ -1,5 +1,7 @@
 #include "Haze.h"
 
+#include "ArenaPresets.h"
+
 #include "Diag.h"
 #include "GLState.h"
 
@@ -29,6 +31,41 @@ constexpr double kDrift = 0.25;    //m/s, along +x
 constexpr double kStirTime = 12.0; //s
 constexpr double kCells[ 3 ] = { 3.0, 1.5, 0.75 };
 constexpr double kLatticePeriod = 64.0;
+
+/// The fleet's repeat guard: a draw whose host time moved by less than this
+/// (and not backward) is the same instant drawn again (Resolume's preview,
+/// output and thumbnails), up to kMaxRepeats in a row; past that the clock
+/// has stopped and every call counts again.
+constexpr double kRepeatSeconds = 0.0005;
+constexpr int kMaxRepeats       = 8;
+
+/// The software governor (a renderer with no GPU: Apple's, Mesa's llvmpipe).
+/// There the passes cost microseconds a pixel, not nanoseconds: 1080p at the
+/// defaults took 2 s a draw on Apple's, twelve beams at High 12 s, and a
+/// host that draws each instant three times stops answering. Governed, the
+/// scene is drawn at no more than kGovernedPixels and composited at the
+/// host's raster, the air at no more than kGovernedAirPixels, and the stir's
+/// atlas one band in kNoiseBands a draw.
+constexpr int kGovernedPixels    = 480 * 270;
+constexpr int kGovernedAirPixels = 320 * 180;
+constexpr int kNoiseBands        = 8;
+
+bool isSoftwareRenderer( const std::string& renderer )
+{
+	for( const char* name : { "Software", "software", "llvmpipe", "softpipe", "SwiftShader", "Basic Render", "GDI Generic" } )
+		if( renderer.find( name ) != std::string::npos )
+			return true;
+	return false;
+}
+
+/// The smallest whole factor that brings w x h within `budget` pixels.
+int governedFactor( int w, int h, int budget )
+{
+	int f = 1;
+	while( static_cast< long long >( ( w + f - 1 ) / f ) * ( ( h + f - 1 ) / f ) > budget )
+		++f;
+	return f;
+}
 
 double wallSeconds()
 {
@@ -63,6 +100,18 @@ double positiveMod( double x, double period )
 static_assert( PT_COUNT - PT_ABOUT_TEXT == stoatworks::about::kParamCount, "the About run no longer matches StoatworksAbout.h" );
 
 //---------------------------------------------------------------------------
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, which
+// can come before InitGL has opened the log: open it here (idempotent, and
+// mkdir(2) rather than a shell) rather than lose the line.
+void presetLog( const std::string& message )
+{
+	haze::diag::init();
+	haze::diag::info( message );
+}
+} // namespace
+
 HazePlugin::HazePlugin( bool effect ) :
 	isEffect( effect ),
 	hostOrder( HostOrder( effect ) )
@@ -119,6 +168,10 @@ HazePlugin::HazePlugin( bool effect ) :
 	}
 	for( FFUInt32 i = aboutHost; i < hostOrder.size(); ++i )
 		SetParamGroup( i, "About" );
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process; nothing outside Resolume.
+	stoatworks::arena_presets::installBundled( &presetLog );
 }
 
 //---------------------------------------------------------------------------
@@ -153,9 +206,15 @@ void HazePlugin::uniform( const FFGLShader& shader, const char* name, const Vec3
 //---------------------------------------------------------------------------
 FFResult HazePlugin::InitGL( const FFGLViewportStruct* vp )
 {
+	//Compiling and building the quad through ffglex leaves the host's vertex
+	//array, array buffer and program at 0: put back as found.
+	ScopedGLState restore;
 	diag::init();
-	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR ) + " renderer=" + glStringOrUnknown( GL_RENDERER )
-	            + " version=" + glStringOrUnknown( GL_VERSION ) + ( isEffect ? " (Over)" : " (source)" ) );
+	const std::string renderer = glStringOrUnknown( GL_RENDERER );
+	softwareRenderer           = isSoftwareRenderer( renderer );
+	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR ) + " renderer=" + renderer
+	            + " version=" + glStringOrUnknown( GL_VERSION ) + ( isEffect ? " (Over)" : " (source)" )
+	            + ( softwareRenderer ? " - a software renderer: governed" : "" ) );
 
 	const std::string vertex = std::string( shaders::kVersion ) + shaders::kQuadVertex;
 	struct Stage
@@ -194,20 +253,24 @@ FFResult HazePlugin::InitGL( const FFGLViewportStruct* vp )
 }
 
 //---------------------------------------------------------------------------
-void HazePlugin::drawNoise()
+void HazePlugin::drawNoise( int band )
 {
-	//The drift and the evolution as lattice offsets, reduced in double: the
-	//stir's clock is the sum of frame deltas, never the host's raw clock.
-	for( int o = 0; o < 3; ++o )
-	{
-		stirOffsets[ o ][ 0 ] = positiveMod( -kDrift * stirTime / kCells[ o ], kLatticePeriod );
-		stirOffsets[ o ][ 1 ] = 17.0 * ( o + 1 );
-		stirOffsets[ o ][ 2 ] = 29.0 * ( o + 1 );
-		stirOffsets[ o ][ 3 ] = positiveMod( stirTime / kStirTime + 13.0 * o, kLatticePeriod );
-	}
 	ScopedFBOBinding target( atlas.GetGLID(), ScopedFBOBinding::RB_REVERT );
-	glViewport( 0, 0, shaders::kAtlasW, shaders::kAtlasH );
-	discardTarget();
+	if( band < 0 )
+	{
+		glViewport( 0, 0, shaders::kAtlasW, shaders::kAtlasH );
+		discardTarget();
+	}
+	else
+	{
+		//One band of whole z-slices; the rest keep what they held. The
+		//scissor bounds the clear (ScopedGLState put it off on the way in
+		//and puts the host's back on the way out).
+		const int rows = shaders::kAtlasH / kNoiseBands;
+		glViewport( 0, 0, shaders::kAtlasW, shaders::kAtlasH );
+		glEnable( GL_SCISSOR_TEST );
+		glScissor( 0, band * rows, shaders::kAtlasW, rows );
+	}
 	glUseProgram( noiseShader.GetGLID() );
 	float offsets[ 12 ];
 	for( int o = 0; o < 3; ++o )
@@ -217,6 +280,7 @@ void HazePlugin::drawNoise()
 	uniform( noiseShader, "Hooks", hooks );
 	quad.Draw();
 	glUseProgram( 0 );
+	glDisable( GL_SCISSOR_TEST );
 }
 
 void HazePlugin::drawGobo( const FFGLTextureStruct* input, int kind )
@@ -283,7 +347,7 @@ void HazePlugin::sceneUniforms( const FFGLShader& shader )
 	uniform( shader, "Hooks", hooks );
 }
 
-void HazePlugin::drawAir( int width, int height )
+void HazePlugin::drawAir( int width, int height, double aspect )
 {
 	const int s = frame.airScale;
 	ScopedFBOBinding target( air.GetGLID(), ScopedFBOBinding::RB_REVERT );
@@ -296,7 +360,7 @@ void HazePlugin::drawAir( int width, int height )
 	uniform( airShader, "Density", 1 );
 	sceneUniforms( airShader );
 	const double tanV = frame.camera.tanHalfV;
-	uniform( airShader, "TanHalf", static_cast< float >( tanV * width / height ), static_cast< float >( tanV ) );
+	uniform( airShader, "TanHalf", static_cast< float >( tanV * aspect ), static_cast< float >( tanV ) );
 	uniform( airShader, "G", static_cast< float >( frame.g ) );
 	uniform( airShader, "Stir", static_cast< float >( frame.stir ) );
 	uniform( airShader, "Samples", frame.samples );
@@ -308,20 +372,14 @@ void HazePlugin::drawAir( int width, int height )
 	glUseProgram( 0 );
 }
 
-void HazePlugin::drawFinal( const FFGLTextureStruct* input, const GLint* hostViewport, GLuint hostFBO, int width, int height )
+void HazePlugin::finalUniforms( const FFGLTextureStruct* input, int width, int height, double aspect )
 {
-	glBindFramebuffer( GL_FRAMEBUFFER, hostFBO );
-	glViewport( hostViewport[ 0 ], hostViewport[ 1 ], hostViewport[ 2 ], hostViewport[ 3 ] );
-	glUseProgram( finalShader.GetGLID() );
-	bindUnit( 0, air.TextureID() );
-	bindUnit( 1, input != nullptr ? input->Handle : atlas.TextureID() );
-	bindUnit( 2, gobo.TextureID() );
 	uniform( finalShader, "Air", 0 );
 	uniform( finalShader, "InputTexture", 1 );
 	uniform( finalShader, "Gobo", 2 );
 	sceneUniforms( finalShader );
 	const double tanV = frame.camera.tanHalfV;
-	uniform( finalShader, "TanHalf", static_cast< float >( tanV * width / height ), static_cast< float >( tanV ) );
+	uniform( finalShader, "TanHalf", static_cast< float >( tanV * aspect ), static_cast< float >( tanV ) );
 	if( input != nullptr )
 	{
 		const FFGLTexCoords maxCoords = GetMaxGLTexCoords( *input );
@@ -337,7 +395,6 @@ void HazePlugin::drawFinal( const FFGLTextureStruct* input, const GLint* hostVie
 	uniform( finalShader, "ClipAs", isEffect ? OptionIndex( params[ PT_CLIP_AS ], static_cast< int >( ClipAs::Count ) ) : 0 );
 	uniform( finalShader, "MixAmount", isEffect ? std::clamp( params[ PT_MIX ], 0.0f, 1.0f ) : 1.0f );
 	uniform( finalShader, "Gain", static_cast< float >( frame.gain ) );
-	glUniform4i( where( finalShader, "Viewport" ), hostViewport[ 0 ], hostViewport[ 1 ], width, height );
 	uniform( finalShader, "AirScale", frame.airScale );
 	glUniform2i( where( finalShader, "AirSize" ), ( width + frame.airScale - 1 ) / frame.airScale,
 	             ( height + frame.airScale - 1 ) / frame.airScale );
@@ -345,6 +402,65 @@ void HazePlugin::drawFinal( const FFGLTextureStruct* input, const GLint* hostVie
 	uniform( finalShader, "FloorAlbedo", static_cast< float >( stage::kFloorAlbedo ) );
 	uniform( finalShader, "ScreenHeight", static_cast< float >( stage::kScreenHeight ) );
 	uniform( finalShader, "ScreenBottom", static_cast< float >( stage::kScreenBottom ) );
+}
+
+void HazePlugin::drawFinal( const FFGLTextureStruct* input, const GLint* hostViewport, GLuint hostFBO, int width, int height )
+{
+	glBindFramebuffer( GL_FRAMEBUFFER, hostFBO );
+	glViewport( hostViewport[ 0 ], hostViewport[ 1 ], hostViewport[ 2 ], hostViewport[ 3 ] );
+	glUseProgram( finalShader.GetGLID() );
+	bindUnit( 0, air.TextureID() );
+	bindUnit( 1, input != nullptr ? input->Handle : atlas.TextureID() );
+	bindUnit( 2, gobo.TextureID() );
+	finalUniforms( input, width, height, static_cast< double >( width ) / height );
+	uniform( finalShader, "Compose", 0 );
+	glUniform4i( where( finalShader, "Viewport" ), hostViewport[ 0 ], hostViewport[ 1 ], width, height );
+	quad.Draw();
+	unbindTextureUnits( 3 );
+	glActiveTexture( GL_TEXTURE0 );
+	glUseProgram( 0 );
+}
+
+/// The governed frame: the scene into `scene` at frame.renderW x renderH,
+/// then onto the host's raster. Where the Over's clip shows through (Mix
+/// below 1) the same program composites it (Compose 2: the scene read
+/// bilinearly on Air's unit, the clip texel for texel, so Mix 0 is still the
+/// clip exactly); otherwise a linear blit, which on a software renderer costs
+/// a third as much at 4K (unless the host's buffer is multisampled, which a
+/// scaling blit may not write).
+void HazePlugin::drawGoverned( const FFGLTextureStruct* input, const GLint* hostViewport, GLuint hostFBO, int width, int height )
+{
+	const int rw = frame.renderW, rh = frame.renderH;
+	{
+		ScopedFBOBinding target( scene.GetGLID(), ScopedFBOBinding::RB_REVERT );
+		glViewport( 0, 0, rw, rh );
+		discardTarget();
+		glUseProgram( finalShader.GetGLID() );
+		bindUnit( 0, air.TextureID() );
+		bindUnit( 1, input != nullptr ? input->Handle : atlas.TextureID() );
+		bindUnit( 2, gobo.TextureID() );
+		finalUniforms( input, rw, rh, static_cast< double >( width ) / height );
+		uniform( finalShader, "Compose", 1 );
+		glUniform4i( where( finalShader, "Viewport" ), 0, 0, rw, rh );
+		quad.Draw();
+	}
+	glBindFramebuffer( GL_FRAMEBUFFER, hostFBO );
+	glViewport( hostViewport[ 0 ], hostViewport[ 1 ], hostViewport[ 2 ], hostViewport[ 3 ] );
+	GLint samples = 0;
+	glGetIntegerv( GL_SAMPLES, &samples );
+	if( samples == 0 && ( !isEffect || params[ PT_MIX ] >= 1.0f ) )
+	{
+		glBindFramebuffer( GL_READ_FRAMEBUFFER, scene.GetGLID() );
+		glBlitFramebuffer( 0, 0, rw, rh, hostViewport[ 0 ], hostViewport[ 1 ], hostViewport[ 0 ] + width, hostViewport[ 1 ] + height,
+		                   GL_COLOR_BUFFER_BIT, GL_LINEAR );
+		unbindTextureUnits( 3 );
+		glActiveTexture( GL_TEXTURE0 );
+		glUseProgram( 0 );
+		return;
+	}
+	bindUnit( 0, scene.TextureID() );
+	uniform( finalShader, "Compose", 2 );
+	glUniform4i( where( finalShader, "Viewport" ), hostViewport[ 0 ], hostViewport[ 1 ], width, height );
 	quad.Draw();
 	unbindTextureUnits( 3 );
 	glActiveTexture( GL_TEXTURE0 );
@@ -423,6 +539,9 @@ FFResult HazePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 	ScopedGLState restore;
 	const GLint* hostViewport = restore.saved.viewport;
 	glDisable( GL_BLEND );
+	//Every binding below lands on a unit ScopedGLState saved, including the
+	//buffers' allocation (ffglex binds on whichever unit is active).
+	glActiveTexture( GL_TEXTURE0 );
 
 	const int width  = input != nullptr ? static_cast< int >( input->Width ) : hostViewport[ 2 ];
 	const int height = input != nullptr ? static_cast< int >( input->Height ) : hostViewport[ 3 ];
@@ -430,43 +549,73 @@ FFResult HazePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 		return FF_FAIL;
 
 	//---------------------------------------------------------------------
-	// Time, the audio and the beat.
+	// Time, the audio and the beat -- unless this is the same instant drawn
+	// again, which redraws the last frame and advances nothing.
 	//---------------------------------------------------------------------
-	UpdateClock();
-	if( settledJump )
+	bool repeat = false;
+	if( repeatGuard && hostTime >= 0.0 && lastDrawTime >= 0.0 )
 	{
-		lastNow     = -1.0;
-		settledJump = false;
+		//In the host's own unit; before the unit is settled, seconds (a
+		//repeat in milliseconds is the same number, which counts either way).
+		const double moved = ( hostTime - lastDrawTime ) * ( clockScale != 0.0 ? clockScale : 1.0 );
+		if( moved >= 0.0 && moved < kRepeatSeconds )
+			repeat = ++repeatRun <= kMaxRepeats;
+		else
+			repeatRun = 0;
 	}
-	const double dt = lastNow >= 0.0 ? std::clamp( now - lastNow, 0.0, kMaxFrameDelta ) : 0.0;
-	lastNow         = now;
-	UpdateAudio( dt );
-	if( barPhase != lastBarPhase && lastBarPhase >= 0.0f )
-		hostBeatSeen = true;
-	lastBarPhase = barPhase;
-	stirTime += dt;
-
-	//---------------------------------------------------------------------
-	// The camera, the chase, the yokes.
-	//---------------------------------------------------------------------
-	frame.camera = testRig.camera ? stage::CameraLooking( testRig.eye, testRig.target, testRig.tanHalfV )
-	                              : stage::CameraAt( OrbitFromParam( params[ PT_ORBIT ] ) );
+	frame.repeat = repeat;
 
 	ChaseInputs in;
 	in.pattern  = static_cast< Pattern >( OptionIndex( params[ PT_PATTERN ], static_cast< int >( Pattern::Count ) ) );
 	in.stepOn   = static_cast< StepOn >( OptionIndex( params[ PT_STEP_ON ], static_cast< int >( StepOn::Count ) ) );
-	in.presses  = stepPresses;
-	stepPresses = 0;
-	in.onset    = analyser.Fired();
-	in.bpm      = bpm;
-	in.barPhase = barPhase;
-	in.hostBeat = hostBeatSeen;
 	in.spread   = SpreadFromParam( params[ PT_SPREAD ] );
 	in.speed    = MotorSpeedFromParam( params[ PT_MOTOR_SPEED ] );
 	in.count    = FixturesFromParam( params[ PT_FIXTURES ] );
 	in.layout   = static_cast< Layout >( OptionIndex( params[ PT_LAYOUT ], static_cast< int >( Layout::Count ) ) );
-	in.camera   = frame.camera.eye;
-	chase.Advance( now, dt, in );
+
+	frame.camera = testRig.camera ? stage::CameraLooking( testRig.eye, testRig.target, testRig.tanHalfV )
+	                              : stage::CameraAt( OrbitFromParam( params[ PT_ORBIT ] ) );
+
+	if( !repeat )
+	{
+		if( hostTime >= 0.0 )
+			lastDrawTime = hostTime;
+		UpdateClock();
+		if( settledJump )
+		{
+			lastNow     = -1.0;
+			settledJump = false;
+		}
+		const double dt = lastNow >= 0.0 ? std::clamp( now - lastNow, 0.0, kMaxFrameDelta ) : 0.0;
+		lastNow         = now;
+		UpdateAudio( dt );
+		if( barPhase != lastBarPhase && lastBarPhase >= 0.0f )
+			hostBeatSeen = true;
+		lastBarPhase = barPhase;
+		stirTime += dt;
+
+		//-----------------------------------------------------------------
+		// The chase, the yokes.
+		//-----------------------------------------------------------------
+		in.presses  = stepPresses;
+		stepPresses = 0;
+		in.onset    = analyser.Fired();
+		in.bpm      = bpm;
+		in.barPhase = barPhase;
+		in.hostBeat = hostBeatSeen;
+		in.camera   = frame.camera.eye;
+		chase.Advance( now, dt, in );
+	}
+
+	//The drift and the evolution as lattice offsets, reduced in double: the
+	//stir's clock is the sum of frame deltas, never the host's raw clock.
+	for( int o = 0; o < 3; ++o )
+	{
+		stirOffsets[ o ][ 0 ] = positiveMod( -kDrift * stirTime / kCells[ o ], kLatticePeriod );
+		stirOffsets[ o ][ 1 ] = 17.0 * ( o + 1 );
+		stirOffsets[ o ][ 2 ] = 29.0 * ( o + 1 );
+		stirOffsets[ o ][ 3 ] = positiveMod( stirTime / kStirTime + 13.0 * o, kLatticePeriod );
+	}
 
 	const double alpha = 0.5 * ZoomFromParam( params[ PT_ZOOM ] ) * kPi / 180.0;
 	frame.tanAlpha     = std::tan( alpha );
@@ -479,6 +628,20 @@ FFResult HazePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 	const Quality quality = static_cast< Quality >( OptionIndex( params[ PT_QUALITY ], static_cast< int >( Quality::Count ) ) );
 	frame.airScale        = quality == Quality::High ? 1 : quality == Quality::Medium ? 2 : 4;
 	frame.samples         = quality == Quality::High ? 32 : quality == Quality::Medium ? 24 : 16;
+
+	//The raster the scene is drawn at: the host's, or the governor's.
+	const bool governed = Governed();
+	const int factor    = governed ? governedFactor( width, height, kGovernedPixels ) : 1;
+	frame.renderW       = ( width + factor - 1 ) / factor;
+	frame.renderH       = ( height + factor - 1 ) / factor;
+	const bool coarse   = factor > 1;
+	if( coarse )
+		frame.samples = std::min( frame.samples, 16 );
+	if( governed )
+		while( static_cast< long long >( ( frame.renderW + frame.airScale - 1 ) / frame.airScale )
+		           * ( ( frame.renderH + frame.airScale - 1 ) / frame.airScale )
+		       > kGovernedAirPixels )
+			++frame.airScale;
 
 	if( testRig.fixtures )
 	{
@@ -507,30 +670,53 @@ FFResult HazePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 	//---------------------------------------------------------------------
 	// The buffers, allocated before anything is bound.
 	//---------------------------------------------------------------------
-	const int airW = ( width + frame.airScale - 1 ) / frame.airScale;
-	const int airH = ( height + frame.airScale - 1 ) / frame.airScale;
+	const int airW = ( frame.renderW + frame.airScale - 1 ) / frame.airScale;
+	const int airH = ( frame.renderH + frame.airScale - 1 ) / frame.airScale;
 	if( !atlas.Ensure( shaders::kAtlasW, shaders::kAtlasH, GL_R16F, PassBuffer::Sampling::Linear )
 	    || !gobo.Ensure( shaders::kGoboSize, shaders::kGoboSize, GL_RGBA16F, PassBuffer::Sampling::Mipmapped )
-	    || !air.Ensure( airW, airH, GL_RGBA32F, PassBuffer::Sampling::Linear ) )
+	    || !air.Ensure( airW, airH, GL_RGBA16F, PassBuffer::Sampling::Linear )
+	    || ( coarse && !scene.Ensure( frame.renderW, frame.renderH, GL_RGBA16F, PassBuffer::Sampling::Linear ) ) )
 	{
 		diag::error( "could not allocate the buffers" );
 		return FF_FAIL;
 	}
+	if( !coarse && scene.IsValid() )
+		scene.Destroy();
 
-	drawNoise();
+	//The stir's atlas depends on stirTime alone: drawn only when that moved
+	//(never on a repeat draw), or into a new atlas. Governed, one band a draw
+	//once the whole has been drawn.
+	frame.noiseDrawn = false;
+	const bool freshAtlas = atlas.TextureID() != noiseTexture;
+	if( freshAtlas || stirTime != noiseTime )
+	{
+		//Governed, even a new atlas is drawn a band at a time: it was
+		//cleared to 0 (a stir of nothing, the room's mean) and fills in
+		//over kNoiseBands draws.
+		const int band = governed ? noiseBand : -1;
+		drawNoise( band );
+		noiseBand        = freshAtlas ? 1 % kNoiseBands : band < 0 ? 0 : ( band + 1 ) % kNoiseBands;
+		noiseTime        = stirTime;
+		noiseTexture     = atlas.TextureID();
+		frame.noiseDrawn = true;
+	}
 	int kind = OptionIndex( params[ PT_GOBO ], static_cast< int >( Gobo::Count ) );
 	if( isEffect && static_cast< ClipAs >( OptionIndex( params[ PT_CLIP_AS ], static_cast< int >( ClipAs::Count ) ) ) == ClipAs::Gobo )
 		kind = static_cast< int >( Gobo::Clip );
 	if( kind == static_cast< int >( Gobo::Clip ) || kind != goboBuilt )
 		drawGobo( kind == static_cast< int >( Gobo::Clip ) ? input : nullptr, kind );
-	drawAir( width, height );
-	drawFinal( input, hostViewport, pgl->HostFBO, width, height );
+	drawAir( frame.renderW, frame.renderH, static_cast< double >( width ) / height );
+	if( coarse )
+		drawGoverned( input, hostViewport, pgl->HostFBO, width, height );
+	else
+		drawFinal( input, hostViewport, pgl->HostFBO, width, height );
 	return FF_SUCCESS;
 }
 
 //---------------------------------------------------------------------------
 FFResult HazePlugin::DeInitGL()
 {
+	ScopedGLState restore;
 	uniformCache.clear();
 	noiseShader.FreeGLResources();
 	goboShader.FreeGLResources();
@@ -540,7 +726,10 @@ FFResult HazePlugin::DeInitGL()
 	atlas.Destroy();
 	gobo.Destroy();
 	air.Destroy();
-	goboBuilt = -1;
+	scene.Destroy();
+	goboBuilt    = -1;
+	noiseTexture = 0;
+	noiseTime    = -1.0;
 	return FF_SUCCESS;
 }
 

@@ -21,12 +21,17 @@ namespace haze
 */
 struct SavedGLState
 {
+	/// The texture units any pass here binds (the final pass binds 0, 1, 2).
+	static constexpr int kUnits = 3;
+
 	GLint viewport[ 4 ];
 	GLboolean blend;
 	GLint blendSrcRGB;
 	GLint blendDstRGB;
 	GLint blendSrcAlpha;
 	GLint blendDstAlpha;
+	GLint blendEquationRGB;
+	GLint blendEquationAlpha;
 	GLboolean programPointSize;
 	GLfloat clearColour[ 4 ];
 	GLboolean depthTest;
@@ -35,6 +40,15 @@ struct SavedGLState
 	GLint vertexArray;
 	GLint arrayBuffer;
 	GLint activeTexture;
+	GLint program;
+	GLint textures[ kUnits ];
+	GLint drawFramebuffer;
+	GLint readFramebuffer;
+	GLint renderbuffer;
+	GLint packAlignment;
+	GLint unpackAlignment;
+	GLint packRowLength;
+	GLint unpackRowLength;
 	GLboolean colourMask[ 4 ];
 
 	void Capture()
@@ -58,10 +72,31 @@ struct SavedGLState
 		glGetIntegerv( GL_BLEND_DST_RGB, &blendDstRGB );
 		glGetIntegerv( GL_BLEND_SRC_ALPHA, &blendSrcAlpha );
 		glGetIntegerv( GL_BLEND_DST_ALPHA, &blendDstAlpha );
+		glGetIntegerv( GL_BLEND_EQUATION_RGB, &blendEquationRGB );
+		glGetIntegerv( GL_BLEND_EQUATION_ALPHA, &blendEquationAlpha );
 		programPointSize = glIsEnabled( GL_PROGRAM_POINT_SIZE );
 		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &vertexArray );
 		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &arrayBuffer );
 		glGetIntegerv( GL_ACTIVE_TEXTURE, &activeTexture );
+		//The host's, put back rather than left at 0: the passes unbind
+		//their own, and a host that keeps a program or a texture bound
+		//across plugin calls would otherwise find it gone.
+		glGetIntegerv( GL_CURRENT_PROGRAM, &program );
+		for( int unit = 0; unit < kUnits; ++unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &textures[ unit ] );
+		}
+		glActiveTexture( static_cast< GLenum >( activeTexture ) );
+		//Draw and read apart: binding GL_FRAMEBUFFER sets both, and the
+		//buffers' allocation binds a renderbuffer.
+		glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer );
+		glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer );
+		glGetIntegerv( GL_RENDERBUFFER_BINDING, &renderbuffer );
+		glGetIntegerv( GL_PACK_ALIGNMENT, &packAlignment );
+		glGetIntegerv( GL_UNPACK_ALIGNMENT, &unpackAlignment );
+		glGetIntegerv( GL_PACK_ROW_LENGTH, &packRowLength );
+		glGetIntegerv( GL_UNPACK_ROW_LENGTH, &unpackRowLength );
 		//The count pass turns colour writes off; a host that found them off
 		//would draw nothing after us.
 		glGetBooleanv( GL_COLOR_WRITEMASK, colourMask );
@@ -73,11 +108,18 @@ struct SavedGLState
 		glClearColor( clearColour[ 0 ], clearColour[ 1 ], clearColour[ 2 ], clearColour[ 3 ] );
 		if( depthTest )
 			glEnable( GL_DEPTH_TEST );
+		else
+			glDisable( GL_DEPTH_TEST );
 		if( cullFace )
 			glEnable( GL_CULL_FACE );
+		else
+			glDisable( GL_CULL_FACE );
 		if( scissorTest )
 			glEnable( GL_SCISSOR_TEST );
+		else
+			glDisable( GL_SCISSOR_TEST );
 		glBlendFuncSeparate( blendSrcRGB, blendDstRGB, blendSrcAlpha, blendDstAlpha );
+		glBlendEquationSeparate( static_cast< GLenum >( blendEquationRGB ), static_cast< GLenum >( blendEquationAlpha ) );
 		if( blend )
 			glEnable( GL_BLEND );
 		else
@@ -90,7 +132,20 @@ struct SavedGLState
 		//across plugin calls would otherwise find it gone.
 		glBindVertexArray( static_cast< GLuint >( vertexArray ) );
 		glBindBuffer( GL_ARRAY_BUFFER, static_cast< GLuint >( arrayBuffer ) );
+		glUseProgram( static_cast< GLuint >( program ) );
+		for( int unit = 0; unit < kUnits; ++unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glBindTexture( GL_TEXTURE_2D, static_cast< GLuint >( textures[ unit ] ) );
+		}
 		glActiveTexture( static_cast< GLenum >( activeTexture ) );
+		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, static_cast< GLuint >( drawFramebuffer ) );
+		glBindFramebuffer( GL_READ_FRAMEBUFFER, static_cast< GLuint >( readFramebuffer ) );
+		glBindRenderbuffer( GL_RENDERBUFFER, static_cast< GLuint >( renderbuffer ) );
+		glPixelStorei( GL_PACK_ALIGNMENT, packAlignment );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, unpackAlignment );
+		glPixelStorei( GL_PACK_ROW_LENGTH, packRowLength );
+		glPixelStorei( GL_UNPACK_ROW_LENGTH, unpackRowLength );
 		glColorMask( colourMask[ 0 ], colourMask[ 1 ], colourMask[ 2 ], colourMask[ 3 ] );
 	}
 };

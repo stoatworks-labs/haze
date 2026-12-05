@@ -36,6 +36,9 @@ struct FrameData
 	double gain      = 1.0;///< 2^Exposure
 	int airScale     = 1;
 	int samples      = 0;
+	int renderW = 0, renderH = 0;///< the raster the scene was drawn at (the host's, or the software governor's)
+	bool repeat = false;         ///< a repeat draw: nothing advanced
+	bool noiseDrawn = false;     ///< the stir's atlas (or a band of it) was redrawn this draw
 };
 
 /// A test rig: the camera and fixtures put exactly where a check wants them,
@@ -110,6 +113,21 @@ public:
 	{
 		unprimed = on;
 	}
+	/// -1 decide from GL_RENDERER at InitGL (shipped), 0 never govern, 1 govern
+	/// as on a software renderer.
+	void SetSoftwareForTest( int mode )
+	{
+		softwareForTest = mode;
+	}
+	/// The repeat guard off: every draw counts (the --repeat negative control).
+	void SetRepeatGuardForTest( bool on )
+	{
+		repeatGuard = on;
+	}
+	bool Governed() const
+	{
+		return softwareForTest < 0 ? softwareRenderer : softwareForTest > 0;
+	}
 	/// The stir's clock, s (it otherwise advances with the frames).
 	void SetStirTimeForTest( double seconds )
 	{
@@ -152,11 +170,13 @@ public:
 private:
 	void UpdateClock();
 	void UpdateAudio( double dt );
-	void drawNoise();
+	void drawNoise( int band );
 	void drawGobo( const FFGLTextureStruct* input, int kind );
 	void sceneUniforms( const ffglex::FFGLShader& shader );
-	void drawAir( int width, int height );
+	void drawAir( int width, int height, double aspect );
+	void finalUniforms( const FFGLTextureStruct* input, int width, int height, double aspect );
 	void drawFinal( const FFGLTextureStruct* input, const GLint* hostViewport, GLuint hostFBO, int width, int height );
+	void drawGoverned( const FFGLTextureStruct* input, const GLint* hostViewport, GLuint hostFBO, int width, int height );
 
 	GLint where( const ffglex::FFGLShader& shader, const char* name );
 	void uniform( const ffglex::FFGLShader& shader, const char* name, int v );
@@ -174,8 +194,14 @@ private:
 	ffglex::FFGLScreenQuad quad;
 	PassBuffer atlas;///< R16F, the stir
 	PassBuffer gobo; ///< RGBA16F, mipmapped
-	PassBuffer air;  ///< RGBA32F at Quality's raster
+	PassBuffer air;  ///< RGBA16F at Quality's raster (half of RGBA32F's memory: 66 MB at 4K High, not 133)
+	PassBuffer scene;///< RGBA16F: the governed frame, before it is composited at the host's raster
 	int goboBuilt = -1;
+	bool softwareRenderer = false;
+	int softwareForTest   = -1;
+	double noiseTime      = -1.0;///< stirTime the atlas was last drawn at
+	GLuint noiseTexture   = 0;   ///< and which atlas it was drawn into
+	int noiseBand         = 0;   ///< the governed atlas's next band
 
 	Chase chase;
 	audio::Analyser analyser;
@@ -194,6 +220,10 @@ private:
 	double lastWallTime = -1.0;
 	int secondsVotes = 0, millisVotes = 0, clockFrames = 0;
 	bool settledJump = false;
+	//The fleet's repeat guard (Resolume draws each instant two or more times).
+	double lastDrawTime = -1.0;///< the host's raw time at the last draw that advanced
+	int repeatRun       = 0;
+	bool repeatGuard    = true;
 
 	float bpm          = 120.0f;
 	float barPhase     = 0.0f;

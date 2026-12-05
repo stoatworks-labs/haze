@@ -66,6 +66,16 @@ vec3 toCode( vec3 light )
 	vec3 l = max( light, vec3( 0.0 ) );
 	return mix( l * 12.92, 1.055 * pow( l, vec3( 1.0 / 2.4 ) ) - 0.055, step( vec3( 0.0031308 ), l ) );
 }
+
+//The Over's clip arrives PREMULTIPLIED: its colour, straight and in linear
+//light, is the code divided by alpha first (a clip at alpha 1 is untouched).
+vec3 clipLinear( vec4 c )
+{
+	float a = clamp( c.a, 0.0, 1.0 );
+	if( a <= 0.0 )
+		return vec3( 0.0 );
+	return toLinear( a < 1.0 ? min( c.rgb / a, vec3( 1.0 ) ) : c.rgb );
+}
 )";
 
 //---------------------------------------------------------------------------
@@ -190,30 +200,47 @@ out vec4 fragColour;
 
 const int kPeriod = 64;
 
-float lattice( ivec4 c )
-{
-	ivec4 m = ( ( c % kPeriod ) + kPeriod ) % kPeriod;
-	uint h  = pcg( uint( m.x ) + pcg( uint( m.y ) + pcg( uint( m.z ) + pcg( uint( m.w ) ) ) ) );
-	return float( h & 0xFFFFFFu ) / 16777215.0 * 2.0 - 1.0;
-}
-
 vec4 fade( vec4 t )
 {
 	return t * t * t * ( t * ( t * 6.0 - 15.0 ) + 10.0 );
 }
 
 //4D value noise: interpolated lattice values, so |v| <= 1 and E v = 0.
+//The sixteen corners' hashes share their inner terms (two w, four z w,
+//eight y z w), so they are built outward once each: 30 pcg calls, not 64,
+//and every corner's value exactly the lattice's: m = c + o mod 64, then
+//pcg( m.x + pcg( m.y + pcg( m.z + pcg( m.w ) ) ) ) to [ -1, 1 ].
 float vnoise( vec4 q )
 {
 	vec4 f  = floor( q );
 	ivec4 c = ivec4( f );
 	vec4 u  = fade( q - f );
+	ivec4 m0 = ( ( c % kPeriod ) + kPeriod ) % kPeriod;
+	ivec4 m1 = ( ( ( c + 1 ) % kPeriod ) + kPeriod ) % kPeriod;
+	float corner[ 16 ];
+	for( int w = 0; w < 2; ++w )
+	{
+		uint hw = pcg( uint( w == 0 ? m0.w : m1.w ) );
+		for( int z = 0; z < 2; ++z )
+		{
+			uint hz = pcg( uint( z == 0 ? m0.z : m1.z ) + hw );
+			for( int y = 0; y < 2; ++y )
+			{
+				uint hy = pcg( uint( y == 0 ? m0.y : m1.y ) + hz );
+				for( int x = 0; x < 2; ++x )
+				{
+					uint h = pcg( uint( x == 0 ? m0.x : m1.x ) + hy );
+					corner[ x + 2 * y + 4 * z + 8 * w ] = float( h & 0xFFFFFFu ) / 16777215.0 * 2.0 - 1.0;
+				}
+			}
+		}
+	}
 	float acc = 0.0;
 	for( int k = 0; k < 16; ++k )
 	{
 		ivec4 o  = ivec4( k & 1, ( k >> 1 ) & 1, ( k >> 2 ) & 1, ( k >> 3 ) & 1 );
 		vec4 wt  = mix( vec4( 1.0 ) - u, u, vec4( o ) );
-		acc += wt.x * wt.y * wt.z * wt.w * lattice( c + o );
+		acc += wt.x * wt.y * wt.z * wt.w * corner[ k ];
 	}
 	return acc;
 }
@@ -268,7 +295,7 @@ vec3 pattern( vec2 g )
 	{
 		vec2 crop = ClipAspect >= 1.0 ? vec2( 0.5 / ClipAspect, 0.5 ) : vec2( 0.5, 0.5 * ClipAspect );
 		vec4 clip  = texture( InputTexture, ( vec2( 0.5 ) + g * crop ) * MaxUV );
-		return toLinear( clip.rgb ) * clamp( clip.a, 0.0, 1.0 );
+		return clipLinear( clip ) * clamp( clip.a, 0.0, 1.0 );
 	}
 	if( GoboKind == 1 )
 	{
@@ -489,6 +516,7 @@ uniform float BackAlbedo;
 uniform float FloorAlbedo;
 uniform float ScreenHeight;
 uniform float ScreenBottom;
+uniform int Compose;//0 the frame; 1 the scene alone, opaque, into a governed buffer; 2 that buffer (on Air's unit) composited
 
 out vec4 fragColour;
 
@@ -509,7 +537,7 @@ vec4 wallClip( vec3 x )
 	if( uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 )
 		return vec4( 0.0 );
 	vec4 c = texture( InputTexture, uv * MaxUV );
-	return vec4( toLinear( c.rgb ), clamp( c.a, 0.0, 1.0 ) );
+	return vec4( clipLinear( c ), clamp( c.a, 0.0, 1.0 ) );
 }
 
 vec3 surfaceLight( vec3 x, vec3 nrm, float tEye )
@@ -567,7 +595,8 @@ void main()
 {
 	ivec2 ip  = ivec2( gl_FragCoord.xy ) - Viewport.xy;
 	vec4 clip = vec4( 0.0, 0.0, 0.0, 1.0 );
-	if( IsOver != 0 )
+	bool over = IsOver != 0 && Compose != 1;
+	if( over )
 	{
 		clip = texelFetch( InputTexture, ip, 0 );
 		if( MixAmount <= 0.0 )
@@ -577,6 +606,17 @@ void main()
 		}
 	}
 	vec2 pix = vec2( ip ) + 0.5;
+	if( Compose == 2 )
+	{
+		vec4 scene = texture( Air, pix / vec2( Viewport.zw ) );
+		if( over )
+		{
+			scene.rgb = mix( clip.rgb, scene.rgb, MixAmount );
+			scene.a   = hooked( kHookAlphaThrough ) ? clip.a : mix( clip.a, 1.0, MixAmount );
+		}
+		fragColour = scene;
+		return;
+	}
 	vec2 ndc = pix / vec2( Viewport.zw ) * 2.0 - 1.0;
 	vec3 o   = Eye;
 	vec3 w   = rayThrough( ndc );
@@ -615,7 +655,7 @@ void main()
 
 	vec3 x   = L * Gain;
 	vec4 col = hooked( kHookRaw ) ? vec4( x, 1.0 ) : vec4( toCode( tone( x ) ), 1.0 );
-	if( IsOver != 0 )
+	if( over )
 	{
 		col.rgb = mix( clip.rgb, col.rgb, MixAmount );
 		col.a   = hooked( kHookAlphaThrough ) ? clip.a : mix( clip.a, 1.0, MixAmount );

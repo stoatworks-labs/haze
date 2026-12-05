@@ -296,7 +296,7 @@ const PRESETS = {
 //===========================================================================
 const DIFFERENCES = [
   'The CPU half is a PORT that only a reader checks: demo/port.js is a hand translation of Controls.cpp (every name, group, option list, default and conversion), Motion.cpp (the stage, the camera, each yoke’s time-optimal servo plan from where it is, the vectorial sync’s bisection, the inverse kinematics for Audience, every chase pattern including Random’s splitmix64, and the chase’s steps placed at the instant inside the frame where the beat fell) and the CPU half of Haze.cpp (the frame’s clock, the beat, each beam’s I₀ and angle, the stir’s lattice offsets reduced in double, and the uniforms as floats). JavaScript numbers are doubles, as the plugin’s motors are; every value handed to the GPU is rounded to float32 where the plugin rounds it. The repository’s hztest --servo, --late and --chase check the C++ and have never heard of this page.',
-  'The GPU half is not a port: the noise, gobo, air and final passes are the plugin’s own GLSL, joined as the plugin joins them, into the plugin’s buffers (a 512 × 256 R16F stir atlas, a 512 × 512 mipmapped RGBA16F gobo, an RGBA32F air buffer at Quality’s raster). That needs EXT_color_buffer_float, and without it the page stops and says so. Sampling the RGBA32F air buffer bilinearly needs OES_texture_float_linear; a browser without it gets an RGBA16F air buffer instead, and the line under the picture says which this one got. demo/tools/check_shaders.py fails the repository’s verify script if a character of the shaders or the way they are joined drifts from the plugin’s.',
+  'The GPU half is not a port: the noise, gobo, air and final passes are the plugin’s own GLSL, joined as the plugin joins them, into the plugin’s buffers (a 512 × 256 R16F stir atlas, a 512 × 512 mipmapped RGBA16F gobo, an RGBA16F air buffer at Quality’s raster). That needs EXT_color_buffer_float, and without it the page stops and says so. demo/tools/check_shaders.py fails the repository’s verify script if a character of the shaders or the way they are joined drifts from the plugin’s.',
   'No audio. The plugin declares an Audio buffer (Resolume’s FFT) that only Step On’s Onset reads. A browser has no Resolume FFT, so Audio is not on the panel; with no spectrum the plugin’s onset detector never fires, so Onset never steps the chase here, as in a layer with no audio routed. Step still steps it.',
   'The tempo and bar phase are the page’s: Resolume sends its own every frame. The tempo is chosen in the host row (120 BPM by default, as the plugin’s harness runs); the bar phase runs on the page’s clock, 4/4, continuous across a tempo change, and stands still when paused. The clock is seconds from frame deltas, capped at a tenth of a second a frame, as the plugin caps a frame; the plugin’s vote on whether its host sends seconds or milliseconds is not ported. Restart, and switching the Plugin dropdown, start a new instance: the yokes at their first step’s place, the stir from the beginning, every control at its default for the dropdown.',
   'A frame here is one of the display’s refreshes, not Resolume’s output frame. The plugin places each step at the instant inside the frame where its beat fell and replans the servo from there, so the heads move the same at any frame rate (its harness finds the same pan at 24, 30, 60 and 240 fps to 9.2e-14°); only where the frames fall differs.',
@@ -325,7 +325,7 @@ export const mounted = mountDemo({
   blurb:
     'It is Haze’s own four GLSL passes, ported from the repository to WebGL2 unedited and driven by a JavaScript port of the plugin’s CPU half — the servo planner and its sync, the chase and its patterns, the stage, the stir’s drift and the beat — which only a reader checks. There is no audio here, so Step On’s Onset never fires. SW Haze reads no video; SW Haze Over plays the rig in front of a generated clip, or carries it as the gobo.',
 
-  // R16F, RGBA16F and RGBA32F render targets, as in the plugin.
+  // R16F and RGBA16F render targets, as in the plugin.
   needFloat: true,
 
   variants: {
@@ -478,8 +478,7 @@ function buildStatusLine() {
       chase = `${perSecond.toFixed(perSecond < 1 ? 2 : 1)} steps a second at ${host.bpm} BPM`;
     }
     const moving = frame.count > 0 ? `${frame.moving} of ${frame.count} heads still on their way` : '';
-    const air = current.passes && !current.passes.floatLinear ? ' · air buffer RGBA16F (no OES_texture_float_linear here; the plugin’s is RGBA32F)' : '';
-    line.textContent = `${name} · ${chase} · step ${frame.steps} · ${moving}${air}`;
+    line.textContent = `${name} · ${chase} · step ${frame.steps} · ${moving}`;
     const audience = pattern === Pattern.Audience;
     caution.hidden = !audience;
     caution.textContent = audience

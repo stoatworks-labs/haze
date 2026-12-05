@@ -49,6 +49,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <dirent.h>
 #include <unistd.h>
 #include <vector>
 
@@ -152,6 +153,11 @@ bool writePng( const std::string& path, int width, int height, const Floats& rgb
 // The context.
 //---------------------------------------------------------------------------
 bool g_software = false;
+/// --repeat N: every frame drawn N times at the same host time, as Resolume
+/// draws each instant for its preview, its output and its thumbnails.
+int g_repeat = 1;
+/// --rough: the --kicks music with texture between the kicks (kickBin()).
+bool g_rough = false;
 
 CGLContextObj createContext()
 {
@@ -385,6 +391,8 @@ struct Rig
 	int frame  = 0;
 	double fps = 60.0;
 	double bpm = 0.0;///< 0: no beat sent
+	int repeat = g_repeat;///< draws per frame, at the same host time
+	double repeatJitter = 0.0;///< seconds each repeat's host time moves on by (0: exactly the same)
 	std::function< void( int ) > beforeFrame;
 
 	ProcessOpenGLStruct process    = {};
@@ -487,18 +495,22 @@ struct Rig
 		{
 			if( beforeFrame )
 				beforeFrame( frame );
-			plugin.SetTime( Seconds( frame ) );
+			const double at = Seconds( frame );
 			if( bpm > 0.0 )
-				plugin.SetBeatInfo( static_cast< float >( bpm ), static_cast< float >( std::fmod( Seconds( frame ) * bpm / 240.0, 1.0 ) ) );
+				plugin.SetBeatInfo( static_cast< float >( bpm ), static_cast< float >( std::fmod( at * bpm / 240.0, 1.0 ) ) );
 			++frame;
-			glBindFramebuffer( GL_FRAMEBUFFER, outputFBO );
-			glViewport( 0, 0, width, height );
-			glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
-			glClear( GL_COLOR_BUFFER_BIT );
-			if( plugin.ProcessOpenGL( &process ) != FF_SUCCESS )
+			for( int r = 0; r < std::max( repeat, 1 ); ++r )
 			{
-				std::fprintf( stderr, "ProcessOpenGL failed\n" );
-				return false;
+				plugin.SetTime( at + r * repeatJitter );
+				glBindFramebuffer( GL_FRAMEBUFFER, outputFBO );
+				glViewport( 0, 0, width, height );
+				glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+				glClear( GL_COLOR_BUFFER_BIT );
+				if( plugin.ProcessOpenGL( &process ) != FF_SUCCESS )
+				{
+					std::fprintf( stderr, "ProcessOpenGL failed\n" );
+					return false;
+				}
 			}
 		}
 		return true;
@@ -675,20 +687,33 @@ bool bindScript( HazePlugin& plugin, std::istream& in, const std::string& path, 
 /// Audio buffer the way the host writes it (xenon's feed). `loudStart` makes
 /// the first two frames loud: the cold start an operator sees when a clip is
 /// triggered into music already playing.
-void feedKicks( HazePlugin& plugin, int frame, bool loudStart = false )
+double kickBin( int frame, int bin, bool loudStart = false, bool rough = false );
+void feedKicks( HazePlugin& plugin, int frame, bool loudStart = false, bool rough = false )
 {
 	const int since         = ( frame - 20 ) % 30;
 	const bool hard         = ( ( frame - 20 ) / 30 ) % 2 == 1;
 	const unsigned int host = static_cast< unsigned int >( plugin.HostIndexOf( PT_AUDIO ) );
+	(void)since;
+	(void)hard;
 	for( int bin = 0; bin < audio::kBins; ++bin )
-	{
-		double v = bin > 40 ? 0.05 : 0.02;
-		if( frame >= 20 && since < 4 && bin < 10 )
-			v += ( hard ? 0.9 : 0.25 ) * std::exp( -since * 0.8 );
-		if( loudStart && frame < 2 )
-			v += 0.3;
-		plugin.SetParamElementValue( host, static_cast< unsigned int >( bin ), static_cast< float >( v ) );
-	}
+		plugin.SetParamElementValue( host, static_cast< unsigned int >( bin ), static_cast< float >( kickBin( frame, bin, loudStart, rough ) ) );
+}
+
+/// One bin of that music. `rough` puts +-15% of frame-to-frame texture on
+/// every bin, as real music has between its kicks: the spectral flux is never
+/// zero, so the onset detector's adaptive floor is what keeps it from firing.
+double kickBin( int frame, int bin, bool loudStart, bool rough )
+{
+	const int since = ( frame - 20 ) % 30;
+	const bool hard = ( ( frame - 20 ) / 30 ) % 2 == 1;
+	double v        = bin > 40 ? 0.05 : 0.02;
+	if( frame >= 20 && since < 4 && bin < 10 )
+		v += ( hard ? 0.9 : 0.25 ) * std::exp( -since * 0.8 );
+	if( loudStart && frame < 2 )
+		v += 0.3;
+	if( rough )
+		v *= 1.0 + 0.3 * ( hash01( static_cast< uint32_t >( frame * 64 + bin ), 11 ) - 0.5 );
+	return v;
 }
 
 //===========================================================================
@@ -760,7 +785,7 @@ int runPipe( bool over, int width, int height, double fps, double bpm, const std
 			}
 		}
 		if( kicks )
-			feedKicks( rig.plugin, index );
+			feedKicks( rig.plugin, index, false, g_rough );
 		//A track does nothing before its first key: a press cued at frame 30
 		//must not be held from frame 0 (honeydew's trap).
 		for( const auto& cue : automation )
@@ -801,6 +826,7 @@ struct Perturb
 	int motionHooks = 0;///< MotionHook bits
 	bool unprimed   = false;
 	bool cuesRamp   = false;
+	bool noRepeatGuard = false;
 };
 
 using CheckFn = int ( * )( const Perturb& );
@@ -847,6 +873,9 @@ int main( int argc, char** argv )
 			             "  --set \"Name=V\"    set a parameter by its display name (an option by its name). Repeatable.\n"
 			             "  --at N \"Name=V\"  (with --out) set it at frame N instead; an event is released the frame after\n"
 			             "  --kicks           the harness's music in the Audio buffer: a kick every half second from frame 20\n"
+			             "  --rough           --kicks with frame-to-frame texture on every bin between the kicks, as real music has\n"
+			             "  --repeat N        draw every frame N times at the same host time (Resolume's preview, output, thumbnails)\n"
+			             "  --frametime       (with --frames, --size, --set, --over, --repeat) each draw's wall time, glFinish'd\n"
 			             "  --list            every parameter and its default\n"
 			             "  --pipe            raw RGBA frames in on stdin, out on stdout\n"
 			             "  --film N          N frames, raw RGBA on stdout\n"
@@ -871,8 +900,15 @@ int main( int argc, char** argv )
 			fps = std::strtod( argv[ ++i ], nullptr );
 		else if( argument == "--bpm" && hasNext )
 			bpm = std::strtod( argv[ ++i ], nullptr );
+		else if( argument == "--repeat" && hasNext )
+			g_repeat = std::max( 1, std::atoi( argv[ ++i ] ) );
 		else if( argument == "--kicks" )
 			kicks = true;
+		else if( argument == "--rough" )
+		{
+			kicks   = true;
+			g_rough = true;
+		}
 		else if( argument == "--at" && i + 2 < argc )
 		{
 			const int at = std::atoi( argv[ ++i ] );
@@ -962,6 +998,8 @@ int main( int argc, char** argv )
 		result = runNegative();
 	else if( mode == "bench" )
 		result = runBench();
+	else if( mode == "frametime" )
+		result = runFrameTime( over, width, height, std::max( frames, 1 ), settings );
 	else if( !mode.empty() )
 	{
 		std::fprintf( stderr, "unknown mode --%s (try --help)\n", mode.c_str() );
@@ -1006,7 +1044,7 @@ int main( int argc, char** argv )
 			for( int f = 0; f < std::max( frames, 1 ) && rendered; ++f )
 			{
 				if( kicks )
-					feedKicks( rig.plugin, f );
+					feedKicks( rig.plugin, f, false, g_rough );
 				for( const auto& r : release )
 					if( r.first == f )
 					{

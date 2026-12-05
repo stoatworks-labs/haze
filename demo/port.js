@@ -681,6 +681,10 @@ export class Chase {
 
 /** The exposure's reference: radiance is written in units of 20 cd/m^2. */
 export const kReferenceLuminance = 20.0;
+/** The repeat guard: a draw whose time moved by less than this is the same instant, up to kMaxRepeats in a row. */
+const kRepeatSeconds = 0.0005;
+const kMaxRepeats = 8;
+
 /** Host seconds a single frame may advance by. */
 const kMaxFrameDelta = 0.1;
 /** The stir: drift across the stage, the evolution's time constant, the octaves' cells. */
@@ -718,6 +722,10 @@ export class Haze {
 
     this.now = 0.0;
     this.lastNow = -1.0;
+    // The fleet's repeat guard (kRepeatSeconds, kMaxRepeats): a page draws
+    // each instant once, but the port keeps the plugin's rule.
+    this.lastDrawTime = -1.0;
+    this.repeatRun = 0;
 
     this.bpm = f32(120.0);
     this.barPhase = f32(0.0);
@@ -757,14 +765,27 @@ export class Haze {
    */
   ProcessFrame(now, width, height) {
     const P = this.params;
-    this.now = now;
-    const dt = this.lastNow >= 0.0 ? clamp(now - this.lastNow, 0.0, kMaxFrameDelta) : 0.0;
-    this.lastNow = now;
-    // UpdateAudio( dt ): no spectrum reaches a page, so the analyser never fires.
+    // The same instant drawn again redraws the last frame and advances nothing.
+    let repeat = false;
+    if (this.lastDrawTime >= 0.0) {
+      const moved = now - this.lastDrawTime;
+      if (moved >= 0.0 && moved < kRepeatSeconds) {
+        this.repeatRun += 1;
+        repeat = this.repeatRun <= kMaxRepeats;
+      } else this.repeatRun = 0;
+    }
+    let dt = 0.0;
+    if (!repeat) {
+      this.lastDrawTime = now;
+      this.now = now;
+      dt = this.lastNow >= 0.0 ? clamp(now - this.lastNow, 0.0, kMaxFrameDelta) : 0.0;
+      this.lastNow = now;
+      // UpdateAudio( dt ): no spectrum reaches a page, so the analyser never fires.
+      if (this.barPhase !== this.lastBarPhase && this.lastBarPhase >= 0.0) this.hostBeatSeen = true;
+      this.lastBarPhase = this.barPhase;
+      this.stirTime += dt;
+    }
     const onset = false;
-    if (this.barPhase !== this.lastBarPhase && this.lastBarPhase >= 0.0) this.hostBeatSeen = true;
-    this.lastBarPhase = this.barPhase;
-    this.stirTime += dt;
 
     // The camera, the chase, the yokes.
     const camera = stage.CameraAt(OrbitFromParam(P[PT.ORBIT]));
@@ -782,8 +803,10 @@ export class Haze {
       layout: OptionIndex(P[PT.LAYOUT], Layout.Count),
       camera: camera.eye,
     };
-    this.stepPresses = 0;
-    this.chase.Advance(now, dt, input);
+    if (!repeat) {
+      this.stepPresses = 0;
+      this.chase.Advance(now, dt, input);
+    }
 
     const alpha = 0.5 * ZoomFromParam(P[PT.ZOOM]) * kPi / 180.0;
     const frame = {
