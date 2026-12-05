@@ -31,7 +31,7 @@ and a fast chase arrives late.
 alternately on the truss and the floor, in a Wave, blue, through the default heavy concert
 haze.*
 
-> **Before you rely on this:** it's at **v0.1.0**, the first release, and early days.
+> **Before you rely on this:** this is **v0.1.1**, and it's early days.
 > Everything below was compiled, rendered and measured offline on an Apple Silicon Mac (macOS
 > 26), by a harness that drives the plugins' own classes in a headless GL context, at two
 > rasters (1280×720 and 320×180) and partly on Apple's software renderer. It checks the
@@ -41,16 +41,18 @@ haze.*
 > down the beam the lens is as bright as 24,000 lumens through a 157 mm lens should be, to
 > 1.3 × 10⁻⁶; the motors take their closed-form times, from the Mythos manual's full-range
 > times, to 7 × 10⁻¹⁵ s; and the gobo is sharpest at the Focus distance and blurs away from
-> it as the lens's defocus says, to 2%. Seventeen models that are wrong on purpose and
-> twenty-six one-character changes to the shipped code are all caught, and every control
+> it as the lens's defocus says, to 2%. Eighteen models that are wrong on purpose and
+> twenty-eight one-character changes to the shipped code are all caught, and every control
 > that has pixels changes the picture.
-> It has **never been loaded into Resolume on macOS**. On Windows both plugins have been in
-> Resolume: the release's own Windows build loads, registers and renders in Resolume Arena
+> On macOS, Resolume has only driven v0.1.1 through Arena's REST API: both plugins load in
+> Arena 7.29, and their eight presets are listed, each recalls exactly, and each was drawn
+> there as a still on a test picture, never watched moving. On Windows both plugins have been
+> in Resolume: v0.1.0's own Windows build loads, registers and renders in Resolume Arena
 > 7.27.1 on software rendering (no GPU, no sound device), with every control as declared and
 > Arena's log clean, and with the chase and the haze held still every control the automated
 > check could move changed Arena's picture (Motor Speed, which acts only while the heads move,
-> read inconclusive on the effect). It hasn't yet been seen on a real GPU, with Resolume's
-> audio, or through a whole show.
+> read inconclusive on the effect). v0.1.1 on Windows: WINDOWS_PENDING. It hasn't yet been
+> watched moving in Resolume, heard Resolume's audio, or been through a whole show.
 > The droplet size, the motors' acceleration and how the haze is stirred are assumptions
 > (see [Known limits](#known-limits)). Try it on a spare layer before you put it in a show.
 >
@@ -178,6 +180,12 @@ What keeps it within the guidance:
   Audience on Beat comes down to the line at 120 BPM. One or two stops down isn't enough.
 - **Any other pattern.** Only Audience aims at the camera.
 
+**Audience on Beat or faster can go over the photosensitivity guidance. No preset uses it.**
+Measured again for v0.1.1 at 128 and 174 BPM, Audience on Beat made 1.5 to 2 flashes a second
+over the whole picture and up to 4.5 a second in the worst ninth of it. The eight presets in
+Resolume's menu made none over the whole picture and at most 1 a second in any quarter of it
+(see [Presets in Resolume's preset menu](#presets-in-resolumes-preset-menu)).
+
 None of this is a substitute for warning your audience. The [browser
 demo](https://haze-demo.stoatworks-labs.com/) opens on the defaults, which don't flash, and
 pauses any link that opens on Audience.
@@ -304,6 +312,61 @@ Screen is the default because it works on any clip. Gobo is the idea in the name
 *is* the beams' light there, so a dark clip makes dark beams and the clip itself is never seen
 as a picture; it's one click away.
 
+From v0.1.1 the Over reads your clip as premultiplied, as Resolume sends it, in all three
+Clip As. Before, a keyed or half-transparent edge counted for less than it should and went
+dark.
+
+---
+
+## Presets in Resolume's preset menu
+
+From v0.1.1, Resolume's own preset menu, the dropdown at the top of the panel, has five
+presets for SW Haze (under Sources) and three for SW Haze Over (under Video Effects). Haze has
+no Preset control of its own, so all eight are Arena-only.
+
+**SW Haze:**
+
+- **Front of House Fan**: the defaults (six heads on a straight truss, white Dots beams,
+  Fan), stepping on **2 Beats** instead of every beat.
+- **Blue Wave on the Arc**: eight heads on the **Arc**, narrow (8°) open blue beams, a
+  **Wave** on every beat at half motor speed, a little more haze (0.02 m⁻¹) and half a stop
+  up.
+- **Amber Floor Cross**: ten heads on the **Floor**, 10° amber **Breakup** beams focused at
+  8 m, scissoring in a **Cross** on the **Bar** at 70% motor speed.
+- **Thick Haze Stars**: all twelve heads on the truss, wide (20°) magenta **Star** beams
+  held still in a thick haze (0.04 m⁻¹, Anisotropy 0.85, Stir 100%), half a stop down.
+  **Hold** never steps.
+- **Green Split Sweep**: eight heads on the **Split** rig, thin (6°) green **Bars** beams
+  sweeping on the **Bar** at 60% motor speed, Spread 45°.
+
+**SW Haze Over:**
+
+- **Rig before the Screen**: the Front of House Fan rig in front of your clip on the
+  **Screen**.
+- **Clip as Gobo**: six heads on the Arc, wide (22°) beams carrying your clip as their
+  **Gobo**, focused at 10 m, a Wave on 2 Beats at half motor speed, a stop up. Like the
+  Gobo recipe above, it suits bright, high-contrast clips.
+- **Cyan Haze Wash**: eight 16° cyan Breakup beams held still in a thicker haze
+  (0.03 m⁻¹, Stir 80%) in front of your clip on the Screen.
+
+There's no Backdrop preset: the beams have to land on the back wall for it to show your
+clip, so use the recipe [The beams light the clip](#recipes).
+
+There's nothing to install. The first time Arena or Avenue loads Haze, it writes them into
+`Documents/Resolume Arena/Presets/Sources/SW Haze/` and `Documents/Resolume
+Arena/Presets/Video Effects/SW Haze Over/` (Avenue's own folders in Avenue) before Resolume
+reads those folders, so they're there on the first launch. Loaded anywhere but Resolume, it
+writes nothing. No preset touches **Orbit** (your camera), **Quality**, the **Audio**
+routing or the **Step** button, and the Over's presets leave its **Mix** and Arena's own
+Opacity alone. Haze only replaces a preset it wrote and you haven't changed: edit one and
+yours stays, delete one and it stays gone. Delete the folder to get them all back. Set
+`STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
+None of them flashes: measured at 128 and 174 BPM, each makes 0 flashes a second over the
+whole picture and at most 1 a second in any quarter of it. **None uses Audience**, which on
+Beat or faster can go over the photosensitivity guidance (see
+[Flashing, and keeping it safe](#flashing-and-keeping-it-safe)).
+
 ---
 
 ## How it works
@@ -341,6 +404,18 @@ Measured by the offline harness on a Mac (Apple silicon, M4 Max), GPU time per f
 | SW Haze, 12 fixtures at 30.8° | 0.44 ms | 0.67 ms | |
 | SW Haze Over, the defaults | 0.23 ms | 0.41 ms | 1.21 ms |
 
+The same harness's run for v0.1.1, on the same Mac shared with other work, gave the defaults
+0.16, 0.27 and 0.89 ms for SW Haze and 0.18, 0.34 and 1.14 ms for SW Haze Over. From v0.1.1
+the air buffer is half-float, which halves its GPU memory at 4K (66 MB at Quality High, not
+133).
+
+**Without a GPU.** On a software renderer (a machine or virtual machine with no graphics
+card), from v0.1.1 Haze draws its scene at no more than 480×270 and its air at no more than
+320×180, and scales the picture up to your output: coarser, but it keeps up. On Apple's
+software renderer, on a loaded Mac, that took about 0.15 to 0.26 s a draw at 1080p and 4K,
+where it used to take 1 to 20 s measured, and about 40 s estimated at 4K High. Those timings are approximate. It switches this on by itself
+when it sees a software renderer; on a GPU nothing changes.
+
 Nothing was timed inside Resolume, and nothing was timed on Windows.
 
 ---
@@ -368,6 +443,20 @@ distance from the rig to the wall (about 4 m from the truss, more from the floor
 
 **My clip isn't on the beams.** In SW Haze Over, Clip As is Screen by default: the clip is on
 the back wall. Set Clip As to Gobo.
+
+**Onset steps far too often.** From v0.1.1 it shouldn't. Resolume draws each frame more than
+once, for its preview, its output and its thumbnails, and each extra draw used to drop the
+onset detector's threshold to nothing, so Onset stepped about three times too often. If you
+still see it, it's a bug worth reporting, with the host and version.
+
+**The preview and the output don't match.** From v0.1.1 they should: a repeated draw of the
+same frame moves nothing, and a Step press waits for the next new frame.
+
+**My clip's keyed edges go dark in SW Haze Over.** Fixed in v0.1.1, which reads the clip as
+premultiplied, as Resolume sends it.
+
+**The picture is coarse.** Haze is on a software renderer (no graphics card) and is drawing a
+smaller picture to keep up. See [Performance](#performance).
 
 **The plugin draws nothing.** That's what a shader that won't compile looks like. The log has
 the error:
@@ -401,7 +490,8 @@ Windows  %LOCALAPPDATA%\haze\logs\haze.YYYY-MM-DD.log
   frost, iris or strobe; one fixture model; White is sRGB white, not the lamp's colour.
 - **The inspector shows slider positions**, not metres or degrees. This guide gives the ranges
   and where the middle of each slider is.
-- **No presets** and no OpenFX version.
+- **No Preset control** (the presets are in Resolume's own menu, above) and no OpenFX
+  version.
 - **The [browser demo](https://haze-demo.stoatworks-labs.com/) is a port.** It runs the
   plugins' shaders unedited and a JavaScript port of their motors, chase and stir, which only a
   reader checks. It has no audio, so Onset never fires there, and it takes its tempo from the

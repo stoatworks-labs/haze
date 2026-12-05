@@ -1,11 +1,14 @@
 # haze
 
 > **AI-assisted project.** This codebase was created with [Claude](https://claude.com/claude-code)
-> (Anthropic), directed and reviewed by a human author. It has **never been loaded into
-> Resolume on macOS**. On Windows its release build loads, registers and renders in Resolume
-> Arena 7.27.1 on software rendering, with every control as declared. Everything else below is
-> measured by an offline harness, `hztest`, that drives the real plugin classes in a headless
-> GL context on a synthetic clock, on this Mac's GPU at two rasters and partly on Apple's
+> (Anthropic), directed and reviewed by a human author. In Resolume on macOS it's only been
+> driven through Arena's REST API: v0.1.1 loads in Arena 7.29, and its eight presets are
+> listed, recalled exactly and drawn there as stills on a test picture, never watched moving.
+> On Windows v0.1.0's release build loads, registers and renders in Resolume Arena 7.27.1 on
+> software rendering, with every control as declared; v0.1.1 on Windows: WINDOWS_PENDING.
+> Everything else below is measured by an offline harness, `hztest`, that drives the real
+> plugin classes in a headless GL context on a synthetic clock, on this Mac's GPU at two
+> rasters and partly on Apple's
 > software renderer, and reads linear radiance straight off the plugin's own float output.
 > The scattering is checked against the physics, not against screenshots. The phase function
 > recovered from the picture is Henyey–Greenstein's to **0.83%** over 64 combinations of
@@ -15,7 +18,7 @@
 > Mythos manual's full-range times. The Sweep chase keeps up at 40 BPM and misses every step
 > at 41, where the closed form puts the limit at 40.64. The gobo's edge is sharpest at the
 > focus distance (1.6 px) and blurs away from it as the lens's defocus disc predicts, to 2%.
-> **17** deliberately wrong models and **26** one-character mutants of the shipped GLSL and
+> **18** deliberately wrong models and **28** one-character mutants of the shipped GLSL and
 > C++ are all caught. The droplet size, the motors' acceleration and how the haze is stirred
 > are **assumptions**: see [Status](#status).
 
@@ -164,12 +167,81 @@ The Over's defaults are the same, with the clip on the back wall as a screen.
 **Audience** aims every other step's beams straight at the camera: at the default exposure
 six lenses staring at you white the frame out, as they would.
 
+## Presets in Resolume's preset menu
+
+From v0.1.1, Resolume's own preset menu (the dropdown at the top of the panel) has five
+presets for SW Haze and three for SW Haze Over. Haze has no Preset control, so all eight are
+Arena-only.
+
+**SW Haze**, under Sources:
+
+- **Front of House Fan**: the defaults (six heads on the truss, white, Dots, Fan), stepping
+  on 2 Beats instead of every beat.
+- **Blue Wave on the Arc**: eight heads on the Arc, narrow open blue beams (8°), a Wave on
+  every beat at half motor speed, a little more haze and half a stop up.
+- **Amber Floor Cross**: ten heads on the floor, amber Breakup beams scissoring on the Bar.
+- **Thick Haze Stars**: all twelve heads on the truss, wide magenta Star beams (20°) held
+  still in a thick, fully stirred haze (0.04 m⁻¹, Anisotropy 0.85). Hold never steps.
+- **Green Split Sweep**: eight heads on truss and floor, thin green Bars beams (6°)
+  sweeping on the Bar.
+
+**SW Haze Over**, under Video Effects:
+
+- **Rig before the Screen**: the Front of House Fan rig in front of your clip on the
+  screen.
+- **Clip as Gobo**: six heads on the Arc, wide beams (22°) carrying your clip as their
+  gobo, a Wave on 2 Beats, a stop up.
+- **Cyan Haze Wash**: eight cyan Breakup beams held still in a thicker haze in front of your
+  clip on the screen.
+
+There's no Backdrop preset: Backdrop needs the beams aimed at the back wall, and the guide's
+recipe for it does that. `presets/arena.json` has the exact names and values; the
+[user guide](docs/USER-GUIDE.md) says what each control does.
+
+There's nothing to install: the first time Arena or Avenue loads the plugins, they write
+the presets into `Documents/Resolume Arena/Presets/Sources/SW Haze/` and
+`Documents/Resolume Arena/Presets/Video Effects/SW Haze Over/` (Avenue's own folders in
+Avenue) before Resolume reads those folders. Loaded anywhere but Resolume, they write
+nothing. No preset touches Orbit (your camera), Quality, the Audio routing or the Step
+button, and the Over's presets leave its Mix and Arena's own Opacity alone. Haze only
+replaces a preset it wrote and you haven't changed: edit one and yours stays, delete one and
+it stays gone. Delete the folder to get them all back, or set
+`STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
+No preset flashes. Measured from the plugins' own output at 128 and 174 BPM, every one makes
+0 flashes a second over the whole picture and at most 1 a second in any quarter of it
+(Green Split Sweep 1.5 a second in its worst ninth). None uses Audience.
+
 ## Status
 
-**v0.1.0, released 18 November 2026, and early days.** It has **never been loaded into
-Resolume on macOS**: `oxbow probe` reads the bundles as a host does (`SW Haze` / `HZ01` /
-source, `SW Haze Over` / `HZ02` / effect) and `oxbow selftest` renders through each, and
-that is all. **On Windows both plugins have been in Resolume:** the DLLs `release.yml` built
+**v0.1.1, and early days.** v0.1.0 came out on 18 November 2026. v0.1.1 adds the presets
+above, and:
+
+- **Onset steps on the music again.** Under Resolume it stepped about three times too often:
+  Resolume draws each frame more than once (for its preview, its output and its thumbnails),
+  and every extra draw dropped the onset detector's threshold to nothing.
+- **The preview, the output and the thumbnails show the same frame.** A repeated draw now
+  moves nothing: not the clock, the beat, the haze or the chase. A Step press waits for the
+  next new frame.
+- **SW Haze Over keeps your clip's keyed edges.** It now reads the clip as premultiplied, as
+  Resolume sends it, in Gobo, Backdrop and Screen; keyed and half-transparent edges used to
+  go dark.
+- **Without a GPU it stays responsive.** On a software renderer (a machine or virtual
+  machine with no graphics card) it draws a coarser picture, about 0.15–0.26 s a draw at
+  1080p and 4K where it took 1–20 s measured (about 40 s estimated at 4K High). Those timings are from Apple's software renderer on a
+  loaded Mac, so approximate.
+- **Half the GPU memory at 4K**: the air buffer is half-float (66 MB at 4K High, not 133).
+- It gives Resolume's drawing state back more completely, and makes its log folder without
+  running a shell.
+
+**macOS, v0.1.1 in Resolume Arena 7.29**: Resolume has only driven it through its REST API.
+Both plugins load, every one of the eight presets is listed and recalls exactly the values
+`presets/arena.json` asks for, read back through the API, and each was drawn there as a
+still on a test picture. None was watched moving, so the chase, the repeat fix and Onset are
+proven by the harness, not in Resolume. Outside Resolume, `oxbow probe` reads the bundles as
+a host does (`SW Haze` / `HZ01` / source, `SW Haze Over` / `HZ02` / effect) and `oxbow
+selftest` renders through each. **On Windows both plugins have been in Resolume** (v0.1.0;
+v0.1.1 on Windows: WINDOWS_PENDING): the DLLs `release.yml` built
 from the registered tree load, register and render in Resolume Arena 7.27.1 on software
 rendering (win-lab, Mesa llvmpipe, no GPU, no sound device), with every control as the
 plugins declare it (23 host controls on the source, 26 on the effect with Arena's Opacity)
@@ -179,15 +251,15 @@ skipped. With the chase and the stir held still, all 16 of the source's valued c
 (it acts only while the heads move) and none read dead. Software rendering says nothing
 about a GPU or about speed. CI builds both platforms on every push, MSVC with no warnings,
 and loads both DLLs as a host does. There's a [user
-guide](https://stoatworks-labs.com/software/haze/guide/) and a browser demo, but no presets
-and no OpenFX port.
+guide](https://stoatworks-labs.com/software/haze/guide/) and a browser demo, but no OpenFX
+port.
 
 **Photosensitivity.** The defaults don't flash, and nor does any pattern but one.
 **Audience** aims every beam at the camera on every other step and whites out the picture,
 so it flashes: measured from the plugin's own output with the WCAG general-flash rule, at
 120 BPM it's over three flashes a second in part of the picture on Beat and faster (4.5 in
 the worst third of the frame), on the line on 2 Beats, and well under on Bar. The guide has
-the table and how to keep a show within the guidance.
+the table and how to keep a show within the guidance. No preset uses Audience.
 
 **Open questions**, known limits for now:
 
@@ -204,9 +276,10 @@ the table and how to keep a show within the guidance.
 ### Measured offline, on macOS
 
 `tools/verify.sh` passes on this machine (Apple Silicon, macOS 26) against a fresh universal
-Release build (16 November 2026, three minutes). It runs every picture check at **two
-rasters**, 1280×720 and 320×180, and seven of them again on **Apple's software renderer** at
-320×180. What it establishes:
+Release build (16 November 2026, three minutes; again for v0.1.1 on 5 December 2026, with
+the v0.1.1 checks below). It runs every picture check at **two rasters**, 1280×720 and
+320×180, and eight of them again on **Apple's software renderer** at 320×180. What it
+establishes:
 
 | check | result |
 | --- | --- |
@@ -220,13 +293,18 @@ rasters**, 1280×720 and 320×180, and seven of them again on **Apple's software
 | `--focus` | a wall 10 m away: the gobo's edge is **1.63 px** wide at Focus 10 m, the sharpest of the sweep, 37.3 px at 4 m and 16.5 px at 30 m, growing with the defocus disc at **0.696** of its width against a uniform disc's 0.687 (bound 5%; 0.675 at 180p). In the air, a grating's contrast along the beam peaks at 6.75, 9.25 and 11.75 m for Focus 7, 9 and 12 m, each within a sample bin |
 | `--gobo` | the Over's clip on the wall and the floor reads as the clip does, upright and unmirrored, from behind the lens and from the audience |
 | `--density` | the stir's mean over the room is **+0.0025** (bound 0.035, its sampling error), its range −0.85 to +0.95; along a beam the brightness follows 1 + s·n from the field to **0.0005**; two crossing beams dim by the same factor to **0.93%** (bound 2%), while the stir moves each by up to 47% |
-| `--alpha` | the Over at Mix 0 returns the clip with **0** of 3,686,400 floats different; its alpha is mix(clip, 1, Mix) to 2.4e-8 in every Clip As; Screen with nothing in front returns the clip through the haze to 1.3e-7; the source's alpha is 1 |
-| `--audio` | seven kicks in the FFT buffer, seven steps, each on its kick's own frame; none from a cold start into loud music |
-| `--clock`, `--resize`, `--state` | at a 499,000,000 ms host clock the frames stay 1/60 s apart to 6e-11 s and the haze drifts by v·dt; a raster change mid-run is **0 bytes** different from a fresh instance; the host's GL state comes back, both plugins |
+| `--alpha` | the Over at Mix 0 returns the clip with **0** of 3,686,400 floats different; its alpha is mix(clip, 1, Mix) to 2.4e-8 in every Clip As; Screen with nothing in front returns the clip through the haze to 1.3e-7; the source's alpha is 1. From v0.1.1, a premultiplied clip at alpha 0.5 is lit on the Screen as its straight colour times 0.5 to 9.5e-7, and as the Gobo transmits it to 7.9e-4 (v0.1.0: 0.21 and 0.77 off) |
+| `--audio` | seven kicks in the FFT buffer, seven steps, each on its kick's own frame; none from a cold start into loud music. From v0.1.1, 220 frames of rough music with two draws of no time after each find the same 13 onsets as drawn once (v0.1.0: 41) |
+| `--clock`, `--resize`, `--state` | at a 499,000,000 ms host clock the frames stay 1/60 s apart to 6e-11 s and the haze drifts by v·dt; a raster change mid-run is **0 bytes** different from a fresh instance; InitGL, six draws and DeInitGL give back the host's viewport, vertex array, buffers, program, draw and read framebuffers, renderbuffer, blend and its equation, scissor and the rest, both plugins, and from v0.1.1 through the software governor's paths too |
+| `--repeat` | from v0.1.1: 150 frames of rough kicks on Onset with a Step press, each drawn three times at one host time and three times 0.1 ms apart, are **0 bytes** different from the frames drawn once, 12 steps against 12, both plugins (v0.1.0: 37,581 bytes and 28 steps); past 8 repeats a stopped clock counts every call again |
+| `--diag` | from v0.1.1: six constructors, the first **0.016 ms**, make no log folder; after InitGL the log is there, through a path with a quote and a space in it |
+| `--governor` | from v0.1.1: the renderer is read at InitGL; governed, at 720p, 1080p, 4K and 1000×1000 with twelve beams at High the scene is drawn at no more than 480×270 and the air at 320×180 with 16 samples, the picture is the full-raster one made coarser, and the Over still returns its clip exactly at Mix 0 with alpha mix(a, 1, Mix) |
+| Repeat draws | from v0.1.1, verify.sh: both plugins' 150-frame films on rough kicks, drawn three times a frame, are byte for byte the films drawn once |
+| Arena presets | from v0.1.1: the preset XML compiled in is what `presets/arena.json` says (the preset kit's `build . --check`) |
 | `--names`, `--cues` | 23 and 25 parameters, within FFGL's 16 characters, unique, the About block last; a cue sheet ramps and steps them |
 | `--pipe` | both plugins: 2.5 frames in, exactly 2 out; a closed stdout (`\| head -c 1`) exits 1, not 141 |
-| `--negative` | **17** deliberately wrong models, **17** caught |
-| mutation | **26** one-character mutants of the shipped GLSL and C++, **26** caught |
+| `--negative` | **18** deliberately wrong models, **18** caught (v0.1.1 adds the repeat guard switched off) |
+| mutation | **28** one-character mutants of the shipped GLSL and C++, **28** caught (v0.1.1 adds the repeat guard and the analyser's no-time rule) |
 | `tools/sweep.py` | all **17** controls of the source and **19** of the Over that have pixels measurably change the picture |
 | `tools/mie.py --check` | the Mie code behind the default anisotropy against three of Wiscombe's published values |
 | shaders | all 5 compile through `glslc`, not merely through Apple's driver |
@@ -239,7 +317,9 @@ at 1080p and **0.96 ms** at 4K; the Over **0.25**, **0.45** and **1.26 ms**. At 
 Quality High takes the source to 0.62 ms and Low to 0.26; twelve 30.8° beams at Medium,
 0.73 ms. An earlier run the same hour gave up to 12% less. Quality sets the air's raster (full, half or a quarter) and samples per beam (32,
 24, 16); surfaces and lenses are always drawn at the full raster, so the gobo on the wall
-stays sharp at any Quality. macOS figures only, on one GPU.
+stays sharp at any Quality. verify.sh's run for v0.1.1 (5 December 2026, the same Mac,
+again shared) gave the source 0.16, 0.27 and 0.89 ms at the defaults and the Over 0.18, 0.34
+and 1.14 ms. macOS figures only, on one GPU.
 
 **Resolume's demo clips.** All 21 of the bundled clips this Mac has (Shop74's 15 and six of
 the AV set) went through the Over's defaults for 150 frames at 640×360 by `--pipe`, and were
@@ -250,9 +330,11 @@ dark clips made dark beams and the clip itself was lost in them.
 
 ### Not established
 
-- **Resolume on macOS, and on a GPU.** Never loaded on macOS. On Windows it has run only on
-  software rendering with no sound device, so nothing is known about Arena's audio reaching
-  it, how it looks on a real GPU, or how it performs in a composition.
+- **Resolume on macOS, and on a GPU.** On macOS Arena has only driven it through its REST
+  API (the presets, drawn as stills); nobody has watched it move in Arena's window. On
+  Windows v0.1.0 has run only on software rendering with no sound device (v0.1.1 on Windows:
+  WINDOWS_PENDING), so nothing is known about Arena's audio reaching it, or how it performs
+  in a composition.
 - **Music.** The harness feeds Onset a synthetic kick; no real music has stepped it.
 - **The droplet size is an assumption.** No published size distribution of a hazer's
   output was found. The default g = 0.70 is the Mie asymmetry of light mineral oil droplets
@@ -316,9 +398,14 @@ tools/verify.sh
 
 That's the whole lot: shader hygiene and `glslc`, the Mie code's check, a fresh universal
 build with no warnings, both bundles' architecture, plist and ad-hoc signature, a host's
-view of them through `oxbow`, every check at two rasters and seven on the software
-renderer, the pipe, the negative controls, the mutants, the sweep for dead controls and the
-render cost. `CLAUDE.md` lists the checks one by one.
+view of them through `oxbow`, every check at two rasters and eight on the software
+renderer, the repeat draws, the pipe, the negative controls, the mutants, the sweep for dead
+controls, the Arena presets and the render cost. `CLAUDE.md` lists the checks one by one.
+
+The presets in Resolume's menu are written by hand in `presets/arena.json`.
+`arena_presets.py build .`, from the fleet's preset kit
+(stoatworks-backend/resolume-presets), turns that into the XML under `presets/arena/`, which
+is committed and compiled into the plugins, and `tools/verify.sh` checks it is current.
 
 Render a frame of your own:
 

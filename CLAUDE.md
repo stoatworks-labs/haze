@@ -29,7 +29,12 @@ the code departs from it.
 - Set anything by name: `./build/hztest --set "Pattern=Sweep" --set "Haze=0.7"`
   (a standard control takes the host's 0..1; an option takes its name; a bad name exits 2)
 - Press something later: `./build/hztest --at 100 "Step=1"`; music in the Audio buffer:
-  `--kicks` (a kick every half second from frame 20, alternately soft and hard)
+  `--kicks` (a kick every half second from frame 20, alternately soft and hard); `--rough`
+  is `--kicks` with ±15% frame-to-frame texture on every bin, as real music has (the clean
+  kicks have no flux between kicks, so they never showed Onset over-firing)
+- Resolume's repeat draws: `--repeat N` (any mode) draws every frame N times at one SetTime
+- Wall time per draw: `./build/hztest --frametime --frames 30 --size 1920x1080` (with
+  `--set`, `--over`, `--repeat`; glFinish'd; `HZTEST_RENDERER=software` for the governor)
 - Clock and beat: `--fps N` (default 60), `--bpm N` (default 120; 0 sends no beat, and the
   plugin runs its own clock)
 - Debug views: `--hooks 1` raw linear radiance, `2` air only, `4` surfaces only (bits)
@@ -43,9 +48,10 @@ the code departs from it.
 - Everything: `tools/verify.sh [BUILD_DIR]` (reserved-word and WebGL2 greps, `glslc`,
   `tools/mie.py --check`, the submodule pin, a fresh universal build in `build-verify` with
   no warnings, both bundles through lipo, nm, plist, ad-hoc signature, `oxbow probe` and
-  `selftest`; every check below; seven on Apple's software renderer; `--offline`; `--pipe`
-  for both; the negative controls; 26 mutants; the sweep; the bench): about three minutes
-  on this Mac.
+  `selftest`; every check below; eight on Apple's software renderer; "Repeat draws" (both
+  plugins' 150-frame `--rough` Onset films drawn `--repeat 3` = drawn once, byte for byte);
+  `--offline`; `--pipe` for both; the negative controls; 28 mutants; the sweep; "Arena
+  presets"; the bench): about three minutes on this Mac.
 - **Set `TMPDIR`** to a writable scratch directory in a sandboxed Claude session, or the
   heredocs in `glslc.sh` and `mutate.sh` hang.
 - **Set `OXBOW`** to a built `oxbow` binary. The default,
@@ -56,23 +62,39 @@ the code departs from it.
   `--extinction` (ln L against σ: the slope is the path), `--lens` (the lens's luminance
   I₀/πa²), `--aim` (the spot's centroid on the axis), `--focus` (the edge sharpest at the
   focus; the air's grating contrast peaks at r = f), `--gobo` (the clip upright, unmirrored),
-  `--density` (the stir's statistics; crossing beams thin together), `--alpha` (Mix 0
-  bit-exact; alpha mix(src.a, 1, Mix); Screen returns the clip).
+  `--density` (the stir's statistics; crossing beams thin together), `--alpha` (12: Mix 0
+  bit-exact; alpha mix(src.a, 1, Mix); Screen returns the clip; from v0.1.1 a premultiplied
+  clip at alpha 0.5 lit as its straight colour on the Screen and through the Gobo).
 - **The motors** (no GL): `--servo` (the manual's times, the plan against the closed form
   and an independent phase-plane integrator, vectorial sync, retargets, IK), `--late` (Sweep
   lands at 40 BPM and not at 41; frame-rate independence), `--chase` (steps on the beat's
   crossings, presses, onsets, own clock).
-- **The rest**: `--beat`, `--audio`, `--clock` (a 499,000,000 ms host clock), `--resize`,
-  `--state`, `--names` (no GL), `--cues` (no GL).
+- **The rest**: `--beat`, `--audio` (3: the kicks, the cold start, and from v0.1.1 rough
+  music with two dt-0 calls after each frame = the same onsets as drawn once), `--clock` (a
+  499,000,000 ms host clock), `--resize`, `--state` (5: InitGL, six draws, DeInitGL hand
+  back program, VAO, buffers, textures, draw/read FBOs, renderbuffer, blend + equation,
+  scissor, pixel store; both plugins, and the governed blit and composite), `--names` (no
+  GL), `--cues` (no GL).
+- **The host's habits** (v0.1.1): `--repeat` (5: both plugins, 150 frames of rough kicks on
+  Onset with a Step press, drawn 3 times at one time and 0.1 ms apart = drawn once, byte for
+  byte, same steps; a stopped clock counts again past 8 repeats), `--diag` (2: six
+  constructors under 1 ms, no log folder; InitGL makes it through a path with a quote),
+  `--governor` (8, 7 on the software renderer: GL_RENDERER read at InitGL; scene ≤ 480x270,
+  air ≤ 320x180, ≤ 16 samples at 720p/1080p/4K/1000x1000; the picture against the full
+  raster; the Over's Mix 0 exact and alpha governed).
 - `--offline` runs the no-GL checks and their negatives (what CI would run).
-- The checks can fail: `./build/hztest --negative` (17 wrong models), `tools/mutate.sh`
-  (26 one-character mutants, each built arm64-only and run at 320x180 under a 300 s alarm).
+- The checks can fail: `./build/hztest --negative` (18 wrong models; v0.1.1 added the
+  repeat guard off), `tools/mutate.sh` (28 one-character mutants, each built arm64-only and
+  run at 320x180 under a 300 s alarm).
 - No dead controls: `python3 tools/sweep.py --build build` (both plugins; `--bare` drops
   the per-control contexts and lists the controls that only act with another one set).
 - Render cost: `./build/hztest --bench` (720p and 1080p at each Quality, 4K at the defaults).
 - `HZTEST_RENDERER=software` runs any of it on Apple's software renderer (slow: every GL
   check passed there on 2026-11-16, but the whole set takes about 15 minutes, so verify
-  runs `state alpha aim lens gobo extinction clock`).
+  runs `state alpha aim lens gobo extinction clock governor`).
+- The Arena presets are current: verify.sh's "Arena presets" step runs the kit's
+  `arena_presets.py build . --check` (kit path overridable with `ARENA_PRESETS_KIT`;
+  skipped loudly without the backend checkout).
 - `HZ_DEBUG=1` with `--late` prints each step's planned move.
 - Where the default anisotropy comes from: `python3 -I tools/mie.py` (numpy only).
 
@@ -89,11 +111,36 @@ the code departs from it.
   Audience's aim at the camera. AGENTS.md says why.
 - **The air pass** runs at Quality's raster (full, half, quarter; 32, 24, 16 samples a beam)
   with equiangular sampling about each lens; surfaces and lenses are always the full raster.
-- **The stir** is a 64×32×64 R16F field rendered each frame into an 8×8 atlas of 64×32
+- **The stir** is a 64×32×64 R16F field rendered (only when the stir's clock moved, never
+  on a repeat draw) into an 8×8 atlas of 64×32
   slices; its lattice offset is reduced in double on the CPU. Extinction uses the room's
   mean σ, so Beer–Lambert stays exact at any Stir.
 - All host parameters are 0..1 and mapped in `Controls.cpp`; options hold the element
   index; Step acts on the rising edge.
+- **Repeat draws** (v0.1.1): Resolume draws each instant 2+ times at one SetTime. A draw
+  whose host time moved by under `kRepeatSeconds` (0.0005) skips the clock, audio, beat,
+  stir and chase, for up to `kMaxRepeats` (8) in a row; more is a stopped clock and every
+  call counts. A Step press on a repeat waits for the next real draw. **The analyser
+  changes nothing at dt 0** once primed (`Audio.cpp`): every one-pole snaps to its target
+  at dt 0, so each repeat dropped the onset floor to zero and Onset fired ~3x too often.
+- **The software governor** (v0.1.1): GL_RENDERER read at InitGL; any of "Software",
+  "llvmpipe", "softpipe", "SwiftShader", "Basic Render", "GDI Generic" in it turns it on.
+  Governed, the scene is drawn into an RGBA16F `scene` buffer at ≤ 480x270 and the air at
+  ≤ 320x180 with 16 samples, the stir atlas one band in 8 a draw, then a linear blit to the
+  host's raster (or, with the Over's Mix below 1, `Compose` 2, which composites the clip
+  texel for texel so Mix 0 is still exact). Apple's software renderer at 1080p: 1984 ms →
+  142 ms a draw.
+- **ffglex's scoped bindings land on whichever texture unit is active**, so ProcessOpenGL
+  selects unit 0 before anything binds or allocates. `GLState.h` saves and restores
+  program, textures 0-2, draw/read framebuffers, renderbuffer, pixel store and blend
+  equation, and depth, cull and scissor exactly as found; InitGL and DeInitGL are guarded.
+- **The Over's clip is premultiplied** (`clipLinear` in Shaders.cpp divides by alpha
+  first) in Gobo, Backdrop and Screen.
+- **The air buffer is RGBA16F** (66 MB at 4K High, not RGBA32F's 133).
+- **Never start a thread from a plugin constructor or a static**: dlclose holds dyld's
+  loader lock. The constructor stays under 1 ms and, outside Resolume, touches no disk (the exception
+  is the preset installer inside Arena/Avenue, whose logger calls `diag::init` itself);
+  slow one-time work goes in the first InitGL.
 - GLSL reserved words (`patch sample input output filter common active half layout flat
   packed`, `noise1`–`noise4`) must not be identifiers; `verify.sh` greps for them.
 - Override `SetTextParameter` to return `FF_SUCCESS` for the About block, or no host can
@@ -127,13 +174,42 @@ the code departs from it.
 - The page opens on the plugin's defaults, which do not flash; Audience does. Keep it out of
   the presets, keep the note at the top, and keep a link that opens on Audience paused.
 
+## Arena presets
+- SW Haze (`presets/arena/Sources/SW Haze/`) has five: Front of House Fan, Blue Wave on the
+  Arc, Amber Floor Cross, Thick Haze Stars, Green Split Sweep. SW Haze Over
+  (`presets/arena/Video Effects/SW Haze Over/`) has three: Rig before the Screen, Clip as
+  Gobo, Cyan Haze Wash (no Backdrop preset: Backdrop needs beams on the wall, and the
+  guide's recipe does that). All Arena-only (there is no Preset control). One ledger, `HZ01`
+  (`arena_presets_embed(haze_core … HZ01)`), for both plugins.
+- **`presets/arena.json` is hand-written.** Edit it, then
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`
+  for `presets/arena/**.xml`, compiled in by `cmake/ArenaPresets.cmake`. Commit both: the
+  build only embeds the XML. Choices are by option NAME, looked up in
+  `presets/arena-schema.json`.
+- `keep`: Audio, Orbit, Quality; the Over also Mix and Arena's Opacity. Step (an event) and
+  the About block are never carried.
+- **No preset may use Audience**, and each must stay at or below 2 flashes a second per
+  area and 0.5 Hz full-field: the eight measured 0/s full-field and at most 1/s in a
+  quarter (1.5/s in a ninth, Green Split Sweep), at 128 and 174 BPM, by the sweep's
+  `flash.py` (not in the repo).
+- `presets/arena-schema.json` is `arena_presets.py harvest <worktree>` against a running
+  Arena; redo it when a control changes. `check` and `shots` need Arena restarted on the
+  new build (it reads the preset folder once, at startup).
+- `source/ArenaPresets.{h,cpp}` and `cmake/ArenaPresets.cmake` are vendored by the kit's
+  `sync.sh`; edit the master. The constructor calls `installBundled`, which writes only
+  inside Arena/Avenue, once per process, and never deletes: keep preset names stable once
+  shipped. `STOATWORKS_ARENA_PRESETS=off` stops it.
+
 ## Not done yet
-- Never loaded in Resolume on macOS; on Windows only on software rendering (win-lab's Arena
-  gate, 2026-11-18: 15 passed, 0 failed, 4 skipped; expectation in plugin-bench
+- **In Resolume on macOS, only driven through REST**: v0.1.1 loaded in Arena 7.29, all
+  eight presets listed and recalled exactly (`arena_presets.py check`) and drawn as stills
+  (`shots`), never watched moving. On Windows, v0.1.0 only on software rendering (win-lab's
+  Arena gate, 2026-11-18: 15 passed, 0 failed, 4 skipped; expectation in plugin-bench
   `arena/expect/haze.json`, which holds Step On at Step Only and Stir at 0 so the picture
-  stands still). No host has played it any music.
-- No OpenFX port, no presets. The user guide is `docs/USER-GUIDE.md` (built to the site and
-  `docs/USER-GUIDE.pdf` by the website's `build_guides.py haze`).
+  stands still). v0.1.1 on Windows: WINDOWS_PENDING. No host has played it any music.
+- No OpenFX port, no Preset control (the eight presets are Arena-only). The user guide is
+  `docs/USER-GUIDE.md` (built to the site and `docs/USER-GUIDE.pdf` by the website's
+  `build_guides.py haze`).
 - **Audience flashes** (the lenses white out the frame every other step): over 3 flashes a
   second in part of the picture on Beat and faster at 120 BPM, on the line on 2 Beats. The
   guide, the demo page, the video and the reel all carry the warning; the defaults and every
@@ -142,6 +218,8 @@ the code departs from it.
 ## Diagnostics
 
 `source/Diag.{h,cpp}`: log file only, no crash handler (this runs inside Resolume).
+InitGL opens it, never the constructor; the folder is made with mkdir(2), one component at
+a time, never a shell.
 
     ~/Library/Logs/haze/haze.YYYY-MM-DD.log
     %LOCALAPPDATA%\haze\logs\haze.YYYY-MM-DD.log

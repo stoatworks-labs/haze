@@ -4,6 +4,11 @@ Why the code is the way it is. `CLAUDE.md` is the command reference; the design 
 `~/Projects/resolume/specs/SPEC-haze.md`, whose "As built" section lists where this repo
 departs from it. Built 2026-11-16 from the spec, in one session, local only.
 
+Public at github.com/stoatworks-labs/haze, released at **v0.1.0** on 2026-11-18.
+**v0.1.1** adds Arena-native presets (eight, below) and the fixes under "Resolume's habits,
+found for v0.1.1" in the traps. On macOS Resolume has only driven it through its REST API
+(the presets); v0.1.1 on Windows: WINDOWS_PENDING.
+
 ## The idea
 
 **A beam is only visible because the haze scatters a little of it at you, and how much
@@ -132,6 +137,74 @@ before beams do.
   shows it moves a beam's brightness by up to 47% along its length at Stir 1. Finer wisps
   would need a finer atlas than 64×32×64. Open.
 
+### Resolume's habits, found for v0.1.1
+
+Each was a real defect, and each has a check that fails on v0.1.0's code
+(`haze-sweep/old-checks.log` against `new-checks.log` in the sweep's scratch, not in the repo).
+
+**Onset fired about three times too often under Resolume.** Resolume draws each instant two
+or more times (preview, output, thumbnails) at one host time. Every one-pole in the analyser
+snaps to its target at dt 0 (`coefficient()` returns 1), so each repeat dropped the adaptive
+onset floor to that draw's zero flux, and the next real frame cleared a bar of almost nothing:
+41 onsets where 13 were in the music. **Once primed, `Analyser::Update` changes nothing at
+dt 0.** The harness never saw it because **its clean kicks have no flux between kicks**: the
+floor had nothing to fall from. `--rough` puts ±15% frame-to-frame texture on every bin, and
+`--audio`, `--repeat` and verify's "Repeat draws" use it. Use `--rough` for anything about
+the onset detector.
+
+**Repeat draws moved things.** v0.1.0 had no repeat guard: a draw at the same host time
+moved the clock by 0 but still ran the analyser (above), and one 0.1 ms later moved the
+clock and the stir. On rough kicks, three draws a frame at one time were 37,581 bytes
+different from one and stepped 28 times against 12; 0.1 ms apart, 6 bytes. **The fleet's guard
+is in ProcessOpenGL**: a draw whose host time moved by under `kRepeatSeconds` (0.0005) and
+not backwards skips the clock, the audio, the beat, the stir and the chase, for up to
+`kMaxRepeats` (8) in a row; past that the clock has stopped and every call counts. A Step
+press on a repeat is held for the next real draw. The stir's atlas is redrawn only when the
+stir's clock moved. Negative control: the guard off (`SetRepeatGuardForTest`); mutant: `<`
+for `>` in the guard.
+
+**The Over darkened keyed edges.** Resolume hands an effect a premultiplied clip; Gobo,
+Backdrop and Screen multiplied it by alpha again, so a half-transparent edge counted as its
+alpha squared (0.21 and 0.77 off in `--alpha`'s premultiplied cases). `clipLinear()` in
+Shaders.cpp now divides by alpha before linearising.
+
+**A software renderer could take seconds a draw.** On Apple's software renderer 1080p at the
+defaults took 1984 ms a draw, twelve beams at High 10 s or more, and a first draw up to 20 s;
+a host drawing each instant three times stops answering (three source + Over pairs made
+Arena on the Windows software renderer stop answering REST). **The governor**: InitGL reads
+GL_RENDERER, and any of "Software", "llvmpipe", "softpipe", "SwiftShader", "Basic Render" or
+"GDI Generic" in it turns it on (`SetSoftwareForTest` forces it either way). Governed, the
+scene goes into an RGBA16F `scene` buffer at no more than 480×270 (the smallest whole factor
+that fits), the air at no more than 320×180 with 16 samples, and the stir atlas is redrawn
+one band in 8 a draw (a fresh atlas starts at the room's mean and fills in). Then a linear
+blit to the host's raster, or, where the Over's clip shows through (Mix below 1), the final
+program with `Compose` 2, which reads the scene bilinearly on Air's unit and the clip texel
+for texel, so Mix 0 is still exact. 1080p: 142 ms a draw (`frametime-old.log` and
+`frametime-new.log` in the sweep's scratch; a loaded Mac, so approximate). On a GPU nothing
+changes.
+
+**ffglex's scoped bindings land on whichever texture unit is active.** The host leaves any
+unit active, and ffglex's scoped bindings and the buffers' allocation bind on it, outside
+the units `GLState.h` saves. **ProcessOpenGL selects unit 0 first**, so every binding lands
+on a saved unit, and `GLState.h` now
+saves and restores the program, textures 0-2, the draw and read framebuffers, the
+renderbuffer, the pixel store and the blend equation, and leaves depth, cull and scissor
+exactly as found; InitGL and DeInitGL are guarded too. `--state` dirties all of it, through
+the governed blit and composite as well.
+
+**The constructor mustn't do slow or threaded work.** v0.1.0's `Diag` made its folder with
+`mkdir -p` through `std::system()` (milliseconds, and a quote in the path broke the shell's
+quoting). Now mkdir(2), one component at a time, and InitGL opens the log, never the
+constructor: `--diag` times six constructors (the first 0.016 ms) and makes the log through
+a path with a quote and a space. **Never start a thread from a plugin constructor or a
+static**: dlclose holds dyld's loader lock. Slow one-time work goes in the first InitGL. The one disk
+write the constructor may make is `installBundled` (the presets), only inside Arena or
+Avenue, and its logger calls `diag::init` itself.
+
+**The air buffer was RGBA32F**: 133 MB at 4K High. It is RGBA16F now, 66 MB, and every
+check passes on it. The noise shader now
+shares hash terms between corners (30 hash calls, not 64).
+
 ## Verified, and assumed
 
 Verified on this Mac (Apple M4 Max, macOS 26.4.1), 2026-11-16, by `tools/verify.sh` (all
@@ -176,18 +249,48 @@ green, 3 min 1 s) and the checks' own output:
 - `tools/mie.py --check` against Wiscombe's MIEV0 values (Q_back 2.925341 against 2.925340
   and 1.695064 against 1.695084; case 12's Q_ext, Q_sca and g to six figures).
 
+### Added for v0.1.1 (2026-12-05, same machine)
+
+`tools/verify.sh` all green, the oxbow step and the "Arena presets" step included, against a
+fresh universal build (v0.1.1 in both bundles' plists):
+
+- `--audio` 3: rough music with two dt-0 calls after each frame, 13 onsets as drawn once,
+  level and kick equal (v0.1.0: 41 onsets);
+- `--repeat` 5: both plugins, 150 frames of rough kicks on Onset with a Step press, three
+  draws a frame at one time and 0.1 ms apart: 0 bytes different, 12 steps against 12
+  (v0.1.0: 37,581 bytes and 28 steps at one time, 6 bytes 0.1 ms apart); a stopped clock
+  counts every call past 8 repeats;
+- `--diag` 2: six constructors, the first and worst 0.016 ms, no log folder; after InitGL a
+  log under a path with a quote and a space (v0.1.0: none);
+- `--state` 5: every item handed back, both plugins at 320×180, governed blit both, the Over
+  composited at Mix 0.5 (v0.1.0 failed all five: program, read framebuffer, renderbuffer,
+  units 0-3);
+- `--alpha` 12: a premultiplied clip at alpha 0.5 on the Screen to 9.5e-7, through the Gobo
+  to 7.9e-4 relative (v0.1.0: 0.21, 0.77);
+- `--governor` 8 on the GPU (forced) and 7 on Apple's software renderer (as shipped);
+- verify's "Repeat draws": both plugins' 150-frame `--rough` Onset films, `--repeat 3`, byte
+  for byte the films drawn once;
+- 18 negative controls, 28 mutants, the software list eight checks; 17 and 19 controls
+  live; 5 shaders through glslc;
+- "Arena presets": the compiled-in XML is what `presets/arena.json` says;
+- **In Arena 7.29 on macOS**, through its REST API: both plugins loaded, all eight presets
+  listed and each recalls exactly (`arena_presets.py check`), and each drawn there as a
+  still on a test picture (`arena_presets.py shots`). None was checked moving.
+
 Assumed, not measured: the droplet size distribution (g = 0.698–0.720 over the five
 tabulated); the motors' acceleration (each ramp a quarter of a full-range move); the stir's
 statistics, cell sizes, drift and time constant; the room's geometry and albedos (0.5 back
 wall, 0.15 floor); the filter colours; the 20 cd/m² exposure reference; how Resolume sends
-its beat and audio to this plugin (never loaded).
+its beat and audio to this plugin (on macOS it has only drawn stills; the repeat guard and
+the analyser's dt-0 rule are proven against what Arena does, not watched in Arena).
 
 ## Would this hold on another rasteriser, at another raster?
 
 Every picture check runs at 1280×720 and 320×180 on this Mac's GPU. All twelve GL checks
 then in the harness passed on Apple's software renderer at 320×180 on 2026-11-16 (about
 15 minutes), and `--lens`, added later, passes there in verify's subset. Verify reruns
-`state alpha aim lens gobo extinction clock` on it every time.
+`state alpha aim lens gobo extinction clock governor` on it every time; there `--governor`
+is the shipped path, GL_RENDERER read as a software renderer.
 
 - `--phase`: 3%. Sources: the chord's second-order terms (1/r² and θ across the beam's
   chord, ≤ 0.4% each at 20°), the gobo disc's one-texel edge in 256 (0.8%), and the
@@ -230,7 +333,7 @@ then in the harness passed on Apple's software renderer at 320×180 on 2026-11-1
 
 ## The negative controls and mutants
 
-`hztest --negative`: 17 wrong models, each must fail its check (and each check also asserts
+`hztest --negative`: 18 wrong models (17 before v0.1.1), each must fail its check (and each check also asserts
 the thing measured happened: a beam in frame, a move made).
 
 | check | the wrong model | failed |
@@ -252,12 +355,14 @@ the thing measured happened: a beam in frame, a move made).
 | beat | a step at its frame's start | 1 of 1 |
 | audio | the analyser never primed | 1 of 2 |
 | cues | every control ramped between keys, options and events too | 1 of 1 |
+| repeat | the repeat guard off: every draw advances (v0.1.1) | fails |
 
 No natural wrong model for `--aim`, `--lens`, `--resize` or `--state`; mutants cover aim
 and lens.
 
-`tools/mutate.sh`: 26 one-character mutants of the shipped code, each built arm64-only in a
-copy of the tree and run under a 300 s alarm at 320×180. All 26 caught on 2026-11-16.
+`tools/mutate.sh`: 28 one-character mutants of the shipped code, each built arm64-only in a
+copy of the tree and run under a 300 s alarm at 320×180. All 26 caught on 2026-11-16; all
+28 on 2026-12-05, with v0.1.1's two.
 
 | file | the mutant | caught by |
 | --- | --- | --- |
@@ -285,6 +390,8 @@ copy of the tree and run under a 300 s alarm at 320×180. All 26 caught on 2026-
 | Motion.cpp | the beat's place in its frame from the sum of phases | `--chase` |
 | Motion.cpp | Sweep never swinging back | `--late` |
 | Audio.cpp | the first frame primed with a flux of 1 | `--audio` |
+| Haze.cpp | the repeat guard catching every frame but the repeats (v0.1.1) | `--repeat` |
+| Audio.cpp | the analyser frozen on every frame with time in it (v0.1.1) | `--audio` |
 | Haze.cpp | the haze drifting up instead of settling | `--clock` |
 | Haze.cpp | the beam's solid angle 2π(2 − cos α) | `--lens` |
 
@@ -329,6 +436,12 @@ builds on the machine:
 less (the Over 0.40 ms at 1080p, twelve beams 0.65): the machine is shared. One GPU only
 (an M4 Max); a small GPU or the software renderer is another matter.
 
+v0.1.1's verify run (2026-12-05, RGBA16F air, the shared noise hashes, the machine again
+shared): source at the defaults 0.16, 0.27 and 0.89 ms; High 0.28 and 0.52; Low 0.12 and
+0.20; twelve 30.8° beams at Medium 0.38 and 0.60, at Low 0.25 and 0.40; the Over 0.18, 0.34
+and 1.14 ms. On the software renderer the governor holds a draw to about 0.12–0.26 s from
+720p to 4K (first draw about 0.8–1 s; `frametime-new.log`).
+
 ## The browser demo (2026-11-18)
 
 https://haze-demo.stoatworks-labs.com/, from `demo/`, deployed by `wrangler.toml` (a Worker
@@ -341,10 +454,11 @@ main. Both plugins on one page: the kit's Plugin dropdown is SW Haze or SW Haze 
   `demo/tools/check_shaders.py --write`; the same script (run by `tools/verify.sh`) fails
   if a character drifts, if Shaders.cpp grows a piece it does not list, if `Assemble()` or
   InitGL join the pieces differently, or if `render.js` stops joining them the same way.
-  `render.js` uses the plugin's buffers (R16F atlas, mipmapped RGBA16F gobo, RGBA32F air at
-  Quality's raster), units and uniforms. WebGL2 needs EXT_color_buffer_float (without it the
-  page stops and says so) and OES_texture_float_linear for a linear RGBA32F air buffer
-  (without it the air buffer is RGBA16F and the line under the picture says so).
+  `render.js` uses the plugin's buffers (R16F atlas, mipmapped RGBA16F gobo, RGBA16F air at
+  Quality's raster, as the plugin's since v0.1.1), units and uniforms. WebGL2 needs
+  EXT_color_buffer_float (without it the page stops and says so); half floats filter
+  linearly without an extension, so the v0.1.0 page's OES_texture_float_linear fallback is
+  gone. The final pass is drawn with `Compose` 0, the plugin's one-pass frame.
 - **The CPU half is a port, and only a reader checks it.** `demo/port.js`: Controls.cpp
   whole, Motion.cpp whole (stage, camera, Plan and the sync's bisection, Yoke, Aim, Lean
   with Random's splitmix64 in BigInt, the chase), and Haze.cpp's CPU half (the clock's dt
@@ -364,11 +478,20 @@ main. Both plugins on one page: the kit's Plugin dropdown is SW Haze or SW Haze 
   same as `hztest --out` for the source, the Over on the look card and Arc/Blue/orbit 36°.
 - **What the page stands in for**: Resolume's BPM and bar phase are a Tempo menu (120 by
   default) and the page's clock, in 4/4; the Over's clip is the kit's generated clips, led
-  by hztest's look card ported to GLSL, or a file the visitor picks (premultiplied, so the
-  plugin's own multiply by alpha makes an edge alpha squared). No audio: Audio is not on
+  by hztest's look card ported to GLSL, or a file the visitor picks (premultiplied, which
+  the plugin's shaders read correctly from v0.1.1; v0.1.0's multiplied by alpha again and
+  made an edge alpha squared). No audio: Audio is not on
   the panel, Onset never fires. Step is a toggle released after a frame. Restart and the
   Plugin dropdown start a new instance with that plugin's defaults. Every gap is listed on
   the page.
+- **v0.1.1 in the port.** The repeat guard is ported (`kRepeatSeconds`, `kMaxRepeats` in
+  `demo/port.js`), though a page draws each instant once; the shaders, premultiplied clip
+  and shared noise hashes included, come across by `check_shaders.py`. Not ported: the
+  analyser's dt-0 rule (no audio reaches a page) and the software governor (the page runs
+  on the browser's GPU, `Compose` 0 always). Nor are the Arena presets (they are Resolume's menu,
+  not a control); the page keeps its own Presets menu. One stale line remains in
+  `demo/plugin.js`'s DIFFERENCES: the Over entry still says the plugin multiplies a
+  premultiplied clip by its alpha again.
 - **Photosensitivity**: a note at the top of the page, no Start gate. The panel opens on
   the plugin's defaults (Fan), and no preset uses Audience. A link that opens on Audience
   opens paused, and while Pattern is Audience a caution sits under the picture. The release
@@ -383,6 +506,54 @@ main. Both plugins on one page: the kit's Plugin dropdown is SW Haze or SW Haze 
   gobo programs have no `Hooks` (the compiler drops it there, in the plugin too), so
   `missing()` lists it for those two.
 
+## Arena-native presets (v0.1.1)
+
+Eight presets in Resolume's own preset menu, written by the fleet kit
+(`~/Projects/infrastructure/stoatworks-backend/resolume-presets/`). SW Haze, under Sources:
+Front of House Fan (the defaults on 2 Beats), Blue Wave on the Arc, Amber Floor Cross, Thick
+Haze Stars (Hold), Green Split Sweep. SW Haze Over, under Video Effects: Rig before the
+Screen, Clip as Gobo, Cyan Haze Wash (Hold). Every one sets Fixtures, Layout, Zoom, Gobo,
+Colour, Focus, Haze, Anisotropy, Stir, Pattern, Step On, Spread, Motor Speed and Exposure;
+the Over's also set Clip As. One ledger, `HZ01`, for both plugins.
+
+- **There is no Preset control, so every preset is Arena-only and `presets/arena.json` is
+  written by hand.** Edit it, then run
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`,
+  which writes `presets/arena/**.xml`. `cmake/ArenaPresets.cmake`
+  (`arena_presets_embed(haze_core … HZ01)`) compiles that in, so commit both: the build
+  needs nothing but CMake. verify.sh's "Arena presets" step runs the kit's
+  `build . --check` and fails if the XML is stale; it is skipped loudly when the kit is
+  missing (`ARENA_PRESETS_KIT` overrides the path).
+- **Choices are written by option NAME** ("Line", "Dots", "2 Beats", "Screen"), looked up in
+  `presets/arena-schema.json`'s stored values, never by position.
+- **`keep` (no preset touches them):** Audio, Orbit (the camera is the user's), Quality
+  (the user's machine); the Over also Mix and Arena's Opacity. Step is an event and the
+  About block is text and buttons: never carried.
+- **No Backdrop preset.** Backdrop shows the clip only where beams land on the back wall;
+  the guide's recipe (Wave or Random, Spread 45° or more) aims them there, and stays.
+  Backdrop candidates were measured in the flash sweep (Backdrop Sweep 1/s full-field) but
+  none shipped.
+- **Photosensitivity.** No preset may use Audience. The fix brief's bound is at most 2
+  flashes a second per area and 0.5 Hz full-field; the eight measured 0/s full-field and at
+  most 1/s in a quarter of the frame (Green Split Sweep 1.5/s in its worst ninth), at 128
+  and 174 BPM (`haze-sweep/flash.log` in the sweep's scratch, from `flash.py`; not in the
+  repo). Cyan Haze Wash was measured at Mix 0.5 under another name, but it is a Hold, so
+  static. Audience on Beat measured 1.5–2/s full-field and up to 4.5/s in a ninth.
+- **Against a running Arena:** `arena_presets.py harvest <worktree>` re-reads the control
+  list into `presets/arena-schema.json` (redo it when a control changes); `check` and
+  `shots` need Arena restarted on the new build, because it reads the preset folder once,
+  at startup.
+- **The install:** the constructor calls `installBundled` once per process, only inside
+  Arena or Avenue. It replaces only a preset it wrote and the user hasn't edited, and never
+  deletes one, so a renamed or dropped preset stays on users' disks: keep the names stable.
+  `STOATWORKS_ARENA_PRESETS=off` stops it. `source/ArenaPresets.{h,cpp}` and
+  `cmake/ArenaPresets.cmake` are vendored by the kit's `sync.sh`: fix the master, never
+  here.
+- Names are file names: Arena drops commas from a listed name, and the kit's `build`
+  refuses one.
+- In Arena 7.29 on macOS all eight were listed, recalled exactly and drawn as stills
+  (contact sheet), never watched moving.
+
 ## Open questions
 
 - **Is Screen the right default for the Over?** It survives every demo clip; Gobo is the
@@ -392,8 +563,9 @@ main. Both plugins on one page: the kit's Plugin dropdown is SW Haze or SW Haze 
 - **The stir is subtle.** More visible haze structure needs either a finer field or a
   different control law (s > 1 breaks σ ≥ 0 and the mean).
 - **The screen's size in frame** (about half the width at the default camera).
-- **Never in Resolume.** Nothing is known about Arena's beat, clock or FFT reaching it, or
-  how it reads at a show.
+- **Only driven through REST in Resolume on macOS** (v0.1.1, Arena 7.29: presets listed,
+  recalled and drawn as stills). Nothing is known about Arena's beat, clock or FFT reaching
+  it in a running composition, or how it reads at a show.
 - **Windows, answered 2026-11-18:** CI's first MSVC build had no warnings and no source
   change; both DLLs load in `tools/wincheck.ps1`, and the release.yml dispatch build passed
   win-lab's Arena gate (Arena 7.27.1, llvmpipe): 15 passed, 0 failed, 4 skipped (audio and
@@ -401,5 +573,6 @@ main. Both plugins on one page: the kit's Plugin dropdown is SW Haze or SW Haze 
   themselves, so the expectation holds Step On at Step Only and Stir at 0 in every row
   (pass 2's floors fell from 15.5 to 0.55 levels); Pattern too, since the chase retargets
   every frame. Source 16/16 valued controls live, the Over 18/19 (Motor Speed inconclusive:
-  it acts only while the heads move, so it keeps Arena's beat and its noise). Never loaded
-  on macOS: Arena was in use on this Mac during the release.
+  it acts only while the heads move, so it keeps Arena's beat and its noise). Not loaded on
+  macOS for v0.1.0: Arena was in use on this Mac during the release. v0.1.1 on Windows:
+  WINDOWS_PENDING.
