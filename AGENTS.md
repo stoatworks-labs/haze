@@ -7,7 +7,7 @@ departs from it. Built 2026-11-16 from the spec, in one session, local only.
 Public at github.com/stoatworks-labs/haze, released at **v0.1.0** on 2026-11-18.
 **v0.1.1** adds Arena-native presets (eight, below) and the fixes under "Resolume's habits,
 found for v0.1.1" in the traps. On macOS Resolume has only driven it through its REST API
-(the presets); v0.1.1 on Windows: WINDOWS_PENDING.
+(the presets); v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded both plugins with every control as declared and listed and recalled all 8 presets exactly; the gate passed 15 checks and failed none (4 skipped).
 
 ## The idea
 
@@ -575,4 +575,4 @@ the Over's also set Clip As. One ledger, `HZ01`, for both plugins.
   every frame. Source 16/16 valued controls live, the Over 18/19 (Motor Speed inconclusive:
   it acts only while the heads move, so it keeps Arena's beat and its noise). Not loaded on
   macOS for v0.1.0: Arena was in use on this Mac during the release. v0.1.1 on Windows:
-  WINDOWS_PENDING.
+  Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded both plugins with every control as declared and listed and recalled all 8 presets exactly; the gate passed 15 checks and failed none (4 skipped).

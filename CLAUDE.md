@@ -206,7 +206,7 @@ the code departs from it.
   (`shots`), never watched moving. On Windows, v0.1.0 only on software rendering (win-lab's
   Arena gate, 2026-11-18: 15 passed, 0 failed, 4 skipped; expectation in plugin-bench
   `arena/expect/haze.json`, which holds Step On at Step Only and Stir at 0 so the picture
-  stands still). v0.1.1 on Windows: WINDOWS_PENDING. No host has played it any music.
+  stands still). v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded both plugins with every control as declared and listed and recalled all 8 presets exactly; the gate passed 15 checks and failed none (4 skipped). No host has played it any music.
 - No OpenFX port, no Preset control (the eight presets are Arena-only). The user guide is
   `docs/USER-GUIDE.md` (built to the site and `docs/USER-GUIDE.pdf` by the website's
   `build_guides.py haze`).

@@ -51,7 +51,7 @@ haze.*
 > 7.27.1 on software rendering (no GPU, no sound device), with every control as declared and
 > Arena's log clean, and with the chase and the haze held still every control the automated
 > check could move changed Arena's picture (Motor Speed, which acts only while the heads move,
-> read inconclusive on the effect). v0.1.1 on Windows: WINDOWS_PENDING. It hasn't yet been
+> read inconclusive on the effect). v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded both plugins with every control as declared and listed and recalled all 8 presets exactly; the gate passed 15 checks and failed none (4 skipped). It hasn't yet been
 > watched moving in Resolume, heard Resolume's audio, or been through a whole show.
 > The droplet size, the motors' acceleration and how the haze is stirred are assumptions
 > (see [Known limits](#known-limits)). Try it on a spare layer before you put it in a show.
